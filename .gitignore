@@ -1,29 +1,29 @@
-*.iml
-.gradle
-.kotlin
-/local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
-local.properties
+# Secrets & environment
 .env
 .env.local
 .env.*.local
-debug.keystore
 
-# Node & Expo
+# Dependencies
 node_modules/
+
+# Expo & build outputs
 .expo/
 dist/
 web-build/
+.metro-health-check*
+
+# Generated native folders (Expo prebuild / EAS)
+android/
+ios/
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+
+# Logs & OS files
 npm-debug.*
 yarn-debug.*
 yarn-error.*
+.DS_Store
