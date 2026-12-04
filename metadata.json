@@ -1,0 +1,6 @@
+{
+  "name": "FlatPool",
+  "description": "A warm, minimal expense and common contribution tracker for 6 flatmates with maker-checker approvals.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
