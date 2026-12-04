@@ -1,22 +1,45 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# FlatPool
 
-# Run and deploy your AI Studio app
+![Expo](https://img.shields.io/badge/Expo-React_Native-000020?style=flat-square&logo=expo&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white)
+![Supabase](https://img.shields.io/badge/Supabase-Postgres_&_Auth-3ECF8E?style=flat-square&logo=supabase&logoColor=white)
 
-This contains everything you need to run your app locally.
+A mobile-first shared flat expense and contribution tracker built with React Native (Expo) and Supabase. Designed for transparent group accounting with receipt verification and database-enforced 4-eyes approval workflows.
 
-View your app in AI Studio: https://ai.studio/apps/8d196f31-faec-4365-b170-5cba4cc5ab95
+---
 
-## Run Locally
+## Features
 
-**Prerequisites:**  [Android Studio](https://developer.android.com/studio)
+- **Unified Ledger:** Real-time overview of Total Contri Pool, Total Spent, Pool Left, and Per-Person Share calculated strictly from `APPROVED` transactions.
+- **4-Eyes Approval Workflow:** Enforced via PostgreSQL Row Level Security (RLS)—no user can approve their own entries. Rejections require a reason; pending entries can be canceled before review.
+- **Receipt Capture:** Attach bill photos via camera or gallery (`expo-image-picker`), stored in Supabase Storage with full-screen preview.
+- **Member Settlements:** Automated per-flatmate breakdown (`Gets back`, `Owes`, or `Settled`) with monthly/all-time filtering and 1-tap WhatsApp summary export.
+- **Zero-Friction Auth:** Google OAuth & Email/Password sign-in with automatic `MEMBER` profile provisioning via PostgreSQL triggers.
 
+---
 
-1. Open Android Studio
-2. Select **Open** and choose the directory containing this project
-3. Allow Android Studio to fix any incompatibilities as it imports the project.
-4. Create a file named `.env` in the project directory and set `GEMINI_API_KEY` in that file to your Gemini API key (see `.env.example` for an example)
-5. Remove this line from the app's `build.gradle.kts` file: `signingConfig = signingConfigs.getByName("debugConfig")`
-6. Run the app on an emulator or physical device
-7. If you have already published your app in AI Studio, please [request upload key reset](https://support.google.com/googleplay/android-developer/answer/9842756#zippy=%2Crequest-an-upload-key-reset) in Google Play Console.
+## Role-Based Access
+
+| Role | Navigation | Approval Scope |
+| :--- | :--- | :--- |
+| **Member** | `Home` · `Members` · `+` · `Profile` | Read-only status on own requests |
+| **Admin** | `Home` · `Members` · `+` · `Approvals` · `Profile` | Reviews **Member** & **Super Admin** entries |
+| **Super Admin** | `Home` · `Members` · `+` · `Approvals` · `Profile` | Reviews **Admin** entries only |
+
+---
+
+## Tech Stack
+
+- **Frontend:** React Native, Expo, TypeScript
+- **Backend:** Supabase (PostgreSQL, Row Level Security, Auth, Storage)
+- **Media:** `expo-image-picker`
+
+---
+
+## Getting Started
+
+### 1. Install Dependencies
+```bash
+git clone [https://github.com/sush3006-dev4/flatpool.git](https://github.com/sush3006-dev4/flatpool.git)
+cd flatpool
+npm install
