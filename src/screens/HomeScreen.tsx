@@ -1,70 +1,105 @@
 import React from 'react';
-import type { TransactionWithAuthor, UserRole } from '../types/database';
+import type {
+  BillingCycleRow,
+  CommunityMemberWithProfile,
+  MemberCycleDueRow,
+  TransactionWithAuthor,
+  UserRole,
+} from '../types/database';
 import { AdminDashboard } from './dashboards/AdminDashboard';
 import { MemberDashboard } from './dashboards/MemberDashboard';
-import { SuperAdminDashboard } from './dashboards/SuperAdminDashboard';
 
 interface HomeScreenProps {
+  communityName: string;
+  monthlyContriAmount: number;
   role: UserRole;
   currentUserId: string;
-  memberCount: number;
+  members: CommunityMemberWithProfile[];
   transactions: TransactionWithAuthor[];
+  cycles: BillingCycleRow[];
+  selectedCycle: BillingCycleRow | null;
+  isArchivedCycle: boolean;
+  activeDue: MemberCycleDueRow | null;
   loading: boolean;
   error: string | null;
   onRefresh: () => void;
-  onApprove: (txId: string) => Promise<void>;
-  onReject: (txId: string, reason: string) => Promise<void>;
+  onSelectCycle: (cycleId: string) => void;
+  onOpenApprovals: () => void;
+  onViewAllHistory: () => void;
+  onUpdateMonthlyContri: (amount: number) => Promise<void>;
+  onPayDueContri: (amount: number) => void;
+  onDismissDue: (dueId: string) => Promise<void>;
+  onCancel: (txId: string) => Promise<void>;
 }
 
 export function HomeScreen({
+  communityName,
+  monthlyContriAmount,
   role,
   currentUserId,
-  memberCount,
+  members,
   transactions,
+  cycles,
+  selectedCycle,
+  isArchivedCycle,
+  activeDue,
   loading,
   error,
   onRefresh,
-  onApprove,
-  onReject,
+  onSelectCycle,
+  onOpenApprovals,
+  onViewAllHistory,
+  onUpdateMonthlyContri,
+  onPayDueContri,
+  onDismissDue,
+  onCancel,
 }: HomeScreenProps) {
   if (role === 'ADMIN') {
     return (
       <AdminDashboard
+        communityName={communityName}
+        monthlyContriAmount={monthlyContriAmount}
         currentUserId={currentUserId}
-        memberCount={memberCount}
+        members={members}
         transactions={transactions}
+        cycles={cycles}
+        selectedCycle={selectedCycle}
+        isArchivedCycle={isArchivedCycle}
+        activeDue={activeDue}
         loading={loading}
         error={error}
         onRefresh={onRefresh}
-        onApprove={onApprove}
-        onReject={onReject}
-      />
-    );
-  }
-
-  if (role === 'SUPER_ADMIN') {
-    return (
-      <SuperAdminDashboard
-        currentUserId={currentUserId}
-        memberCount={memberCount}
-        transactions={transactions}
-        loading={loading}
-        error={error}
-        onRefresh={onRefresh}
-        onApprove={onApprove}
-        onReject={onReject}
+        onSelectCycle={onSelectCycle}
+        onOpenApprovals={onOpenApprovals}
+        onViewAllHistory={onViewAllHistory}
+        onUpdateMonthlyContri={onUpdateMonthlyContri}
+        onPayDueContri={onPayDueContri}
+        onDismissDue={onDismissDue}
+        onCancel={onCancel}
       />
     );
   }
 
   return (
     <MemberDashboard
+      communityName={communityName}
+      monthlyContriAmount={monthlyContriAmount}
       currentUserId={currentUserId}
-      memberCount={memberCount}
+      members={members}
       transactions={transactions}
+      cycles={cycles}
+      selectedCycle={selectedCycle}
+      isArchivedCycle={isArchivedCycle}
+      activeDue={activeDue}
       loading={loading}
       error={error}
       onRefresh={onRefresh}
+      onSelectCycle={onSelectCycle}
+      onOpenApprovals={onOpenApprovals}
+      onViewAllHistory={onViewAllHistory}
+      onPayDueContri={onPayDueContri}
+      onDismissDue={onDismissDue}
+      onCancel={onCancel}
     />
   );
 }

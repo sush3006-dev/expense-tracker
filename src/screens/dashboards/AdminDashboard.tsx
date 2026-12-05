@@ -1,70 +1,138 @@
 import React, { useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import { FlatOverviewSection } from '../../components/FlatOverviewSection';
 import { PaperCard, StatusPillBadge } from '../../components/FlatPoolComponents';
+import { MonthSelectorPill } from '../../components/MonthSelectorPill';
 import {
-  ApprovalReviewCard,
-  CollapsibleOwnSubmissions,
+  ContriDueNotificationCard,
   DashboardHeader,
+  RequestStatusCard,
 } from '../../components/TransactionCards';
 import { Colors, Tokens, Typography } from '../../theme/theme';
-import type { TransactionWithAuthor } from '../../types/database';
+import type {
+  BillingCycleRow,
+  CommunityMemberWithProfile,
+  MemberCycleDueRow,
+  TransactionWithAuthor,
+} from '../../types/database';
 
 interface AdminDashboardProps {
+  communityName: string;
+  monthlyContriAmount: number;
   currentUserId: string;
-  memberCount: number;
+  members: CommunityMemberWithProfile[];
   transactions: TransactionWithAuthor[];
+  cycles: BillingCycleRow[];
+  selectedCycle: BillingCycleRow | null;
+  isArchivedCycle: boolean;
+  activeDue: MemberCycleDueRow | null;
   loading: boolean;
   error: string | null;
   onRefresh: () => void;
-  onApprove: (txId: string) => Promise<void>;
-  onReject: (txId: string, reason: string) => Promise<void>;
+  onSelectCycle: (cycleId: string) => void;
+  onOpenApprovals: () => void;
+  onViewAllHistory: () => void;
+  onUpdateMonthlyContri: (amount: number) => Promise<void>;
+  onPayDueContri: (amount: number) => void;
+  onDismissDue: (dueId: string) => Promise<void>;
+  onCancel: (txId: string) => Promise<void>;
 }
 
 export function AdminDashboard({
+  communityName,
+  monthlyContriAmount,
   currentUserId,
-  memberCount,
+  members,
   transactions,
+  cycles,
+  selectedCycle,
+  isArchivedCycle,
+  activeDue,
   loading,
   error,
   onRefresh,
-  onApprove,
-  onReject,
+  onSelectCycle,
+  onOpenApprovals,
+  onViewAllHistory,
+  onUpdateMonthlyContri,
+  onPayDueContri,
+  onDismissDue,
+  onCancel,
 }: AdminDashboardProps) {
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [cancelingId, setCancelingId] = useState<string | null>(null);
 
-  // Pending entries submitted by MEMBER or SUPER_ADMIN (never self)
-  const needsYourApproval = transactions.filter(
+  const activeMemberCount = members.filter((m) => m.status === 'ACTIVE').length;
+  const pendingJoinCount = members.filter((m) => m.status === 'PENDING').length;
+  const pendingMemberTxCount = transactions.filter(
     (t) =>
       t.status === 'PENDING' &&
       t.user_id !== currentUserId &&
-      (t.author?.role === 'MEMBER' || t.author?.role === 'SUPER_ADMIN')
-  );
+      t.author?.role === 'MEMBER'
+  ).length;
+  const totalAttentionCount = pendingJoinCount + pendingMemberTxCount;
 
-  const ownSubmissions = transactions.filter(
+  const myRequests = transactions.filter(
     (t) =>
       t.user_id === currentUserId &&
-      (t.status === 'PENDING' || t.status === 'REJECTED')
+      (t.status === 'REVIEW_WINDOW' ||
+        t.status === 'FROZEN' ||
+        t.status === 'PENDING' ||
+        t.status === 'REJECTED') &&
+      !(
+        t.status === 'REVIEW_WINDOW' &&
+        t.auto_approve_at &&
+        Date.now() >= new Date(t.auto_approve_at).getTime()
+      )
   );
 
-  const handleApprove = async (txId: string) => {
-    setBusyId(txId);
+  const handleCancel = async (txId: string) => {
+    setCancelingId(txId);
     try {
-      await onApprove(txId);
+      await onCancel(txId);
     } finally {
-      setBusyId(null);
+      setCancelingId(null);
     }
   };
 
-  const handleReject = async (txId: string, reason: string) => {
-    setBusyId(txId);
-    try {
-      await onReject(txId, reason);
-    } finally {
-      setBusyId(null);
-    }
-  };
+  const pendingBanner =
+    !isArchivedCycle && totalAttentionCount > 0 ? (
+      <Pressable
+        onPress={onOpenApprovals}
+        style={({ pressed }) => [
+          styles.pendingBanner,
+          pressed && { opacity: 0.9 },
+        ]}
+      >
+        <View style={styles.pendingBannerLeft}>
+          <View style={styles.pendingIconWrap}>
+            <Ionicons
+              name="notifications-outline"
+              size={18}
+              color={Colors.creamWhite}
+            />
+          </View>
+          <Text style={[Typography.labelLarge, styles.pendingBannerText]}>
+            {totalAttentionCount === 1
+              ? '1 request waiting for your review'
+              : `${totalAttentionCount} requests waiting for your review`}
+          </Text>
+        </View>
+        <Ionicons
+          name="arrow-forward"
+          size={18}
+          color={Colors.deepEspresso}
+        />
+      </Pressable>
+    ) : null;
 
   return (
     <SafeAreaView style={styles.root} edges={['top']}>
@@ -81,9 +149,17 @@ export function AdminDashboard({
         }
       >
         <DashboardHeader
-          title="FlatPool"
-          roleLabel="Admin Dashboard"
+          title={communityName}
+          subtitle="FlatPool"
+          roleLabel="ADMIN"
           badgeColor={Colors.terracottaSoft}
+          rightSlot={
+            <MonthSelectorPill
+              cycles={cycles}
+              selectedCycle={selectedCycle}
+              onSelectCycle={onSelectCycle}
+            />
+          }
           loading={loading}
         />
 
@@ -91,48 +167,62 @@ export function AdminDashboard({
           <Text style={[Typography.bodySmall, styles.errorText]}>{error}</Text>
         )}
 
+        {!isArchivedCycle && activeDue && selectedCycle && (
+          <ContriDueNotificationCard
+            cycleLabel={selectedCycle.label}
+            due={activeDue}
+            onPayContri={onPayDueContri}
+            onDismiss={onDismissDue}
+          />
+        )}
+
         <FlatOverviewSection
           transactions={transactions}
-          memberCount={memberCount}
+          memberCount={activeMemberCount}
+          monthlyContriAmount={
+            selectedCycle ? selectedCycle.base_contri_amount : monthlyContriAmount
+          }
+          isAdmin
+          isArchivedCycle={isArchivedCycle}
+          cycleLabel={selectedCycle?.label}
+          onUpdateMonthlyContri={onUpdateMonthlyContri}
+          onViewAllHistory={onViewAllHistory}
+          middleSlot={pendingBanner}
         />
 
         <View style={styles.sectionHeader}>
-          <Text style={Typography.titleLarge}>Needs Your Approval</Text>
+          <Text style={Typography.titleMedium}>My Requests</Text>
           <StatusPillBadge
-            text={`${needsYourApproval.length} pending`}
-            containerColor={
-              needsYourApproval.length === 0
-                ? Colors.oliveSoft
-                : Colors.terracottaSoft
-            }
+            text={`${myRequests.length}`}
+            containerColor={Colors.softSand}
           />
         </View>
 
-        {needsYourApproval.length === 0 ? (
-          <PaperCard containerColor={Colors.lightPeachCream}>
-            <Text style={[Typography.bodyMedium, { color: Colors.espressoMuted }]}>
-              All caught up — no pending member or super-admin entries.
+        {myRequests.length === 0 ? (
+          <PaperCard
+            containerColor={Colors.lightPeachCream}
+            padding={Tokens.spaceMd}
+          >
+            <Text style={[Typography.bodySmall, { color: Colors.espressoMuted }]}>
+              No entries in 24h review or frozen right now.
             </Text>
           </PaperCard>
         ) : (
           <View style={styles.listGap}>
-            {needsYourApproval.map((tx) => (
-              <ApprovalReviewCard
+            {myRequests.map((tx) => (
+              <RequestStatusCard
                 key={tx.id}
                 tx={tx}
-                busy={busyId === tx.id}
-                onApprove={handleApprove}
-                onReject={handleReject}
+                onCancel={
+                  !isArchivedCycle && tx.status === 'FROZEN'
+                    ? handleCancel
+                    : undefined
+                }
+                canceling={cancelingId === tx.id}
               />
             ))}
           </View>
         )}
-
-        <CollapsibleOwnSubmissions
-          title="My Submissions"
-          items={ownSubmissions}
-          pendingLabel="Awaiting Super Admin"
-        />
       </ScrollView>
     </SafeAreaView>
   );
@@ -148,13 +238,46 @@ const styles = StyleSheet.create({
     paddingVertical: Tokens.spaceLg,
     gap: Tokens.spaceLg,
   },
+  pendingBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    backgroundColor: Colors.terracottaSoft,
+    borderRadius: Tokens.cardRadius,
+    borderWidth: Tokens.borderWidth,
+    borderColor: Colors.deepEspresso,
+    paddingHorizontal: Tokens.spaceMd,
+    paddingVertical: 12,
+  },
+  pendingBannerLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  pendingIconWrap: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: Colors.warmTerracotta,
+    borderWidth: Tokens.thinBorderWidth,
+    borderColor: Colors.deepEspresso,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pendingBannerText: {
+    flex: 1,
+    fontWeight: '700',
+    color: Colors.deepEspresso,
+  },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
   listGap: {
-    gap: Tokens.spaceMd,
+    gap: Tokens.spaceSm,
   },
   errorText: {
     color: Colors.rustAccent,

@@ -1,47 +1,126 @@
-import React, { useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { PaperCard, StatusPillBadge } from './FlatPoolComponents';
+import {
+  EditorialPillButton,
+  EditorialTextField,
+  PaperCard,
+  StatusPillBadge,
+} from './FlatPoolComponents';
 import { formatShortTime, ViewReceiptPill } from './TransactionCards';
 import { Colors, Tokens, Typography } from '../theme/theme';
 import type { TransactionWithAuthor } from '../types/database';
-import { computeFlatFinancialSummary } from '../utils/finance';
+import {
+  computeFlatFinancialSummary,
+  isAutoApprovedAfter24h,
+  isEffectivelyApproved,
+} from '../utils/finance';
 import { formatRupees } from '../utils/format';
 
 interface FlatOverviewSectionProps {
   transactions: TransactionWithAuthor[];
   memberCount: number;
+  monthlyContriAmount: number;
+  isAdmin?: boolean;
+  isArchivedCycle?: boolean;
+  cycleLabel?: string;
+  onUpdateMonthlyContri?: (amount: number) => Promise<void>;
+  onViewAllHistory?: () => void;
+  middleSlot?: React.ReactNode;
 }
 
 export function FlatOverviewSection({
   transactions,
   memberCount,
+  monthlyContriAmount,
+  isAdmin = false,
+  isArchivedCycle = false,
+  cycleLabel,
+  onUpdateMonthlyContri,
+  onViewAllHistory,
+  middleSlot,
 }: FlatOverviewSectionProps) {
+  const nowMs = Date.now();
+  const [editModalOpen, setEditModalOpen] = useState(false);
+  const [amountInput, setAmountInput] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+
   const summary = useMemo(
-    () => computeFlatFinancialSummary(transactions, memberCount),
-    [transactions, memberCount]
+    () => computeFlatFinancialSummary(transactions, memberCount, nowMs),
+    [transactions, memberCount, nowMs]
   );
 
   const approvedHistory = useMemo(
-    () => transactions.filter((tx) => tx.status === 'APPROVED'),
-    [transactions]
+    () => transactions.filter((tx) => isEffectivelyApproved(tx, nowMs)),
+    [transactions, nowMs]
   );
+
+  const recentApproved = useMemo(
+    () => approvedHistory.slice(0, 3),
+    [approvedHistory]
+  );
+
+  const openEditModal = () => {
+    setEditError(null);
+    setAmountInput(
+      monthlyContriAmount > 0 ? String(Math.round(monthlyContriAmount)) : ''
+    );
+    setEditModalOpen(true);
+  };
+
+  const closeEditModal = () => {
+    if (saving) return;
+    setEditModalOpen(false);
+    setEditError(null);
+  };
+
+  const handleSave = async () => {
+    if (!onUpdateMonthlyContri) return;
+    const trimmed = amountInput.trim();
+    const parsed = trimmed === '' ? 0 : Number(trimmed);
+
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      setEditError('Please enter a valid amount (₹0 or more).');
+      return;
+    }
+
+    setEditError(null);
+    setSaving(true);
+    try {
+      await onUpdateMonthlyContri(parsed);
+      setEditModalOpen(false);
+    } catch (err) {
+      setEditError(
+        err instanceof Error ? err.message : 'Could not update Monthly Contri.'
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <View style={styles.container}>
       {/* Live Pool Summary Card */}
       <PaperCard containerColor={Colors.lightPeachCream}>
         <View style={styles.headerRow}>
-          <View>
+          <View style={{ flex: 1 }}>
             <Text style={Typography.titleMedium}>Flat Overview</Text>
-            <Text style={Typography.bodySmall}>
-              Per Head: {formatRupees(summary.perPersonShare)}
-              {memberCount > 0 ? ` · ${memberCount} flatmates` : ''}
-            </Text>
+            {!!cycleLabel && (
+              <Text style={Typography.labelSmall}>{cycleLabel}</Text>
+            )}
           </View>
           <StatusPillBadge
-            text="Live Pool"
-            containerColor={Colors.oliveSoft}
+            text={isArchivedCycle ? 'Archived (Read-Only)' : 'Live Pool'}
+            containerColor={isArchivedCycle ? Colors.softSand : Colors.oliveSoft}
           />
         </View>
 
@@ -74,18 +153,77 @@ export function FlatOverviewSection({
             summary.netBalance >= 0 ? Colors.deepEspresso : Colors.rustAccent
           }
         />
+
+        <View style={{ height: Tokens.spaceSm }} />
+
+        <View style={styles.contriTargetTile}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={Typography.labelSmall}>
+              Monthly Contri (Per Person)
+            </Text>
+            <Text style={[Typography.titleMedium, { fontWeight: '800' }]}>
+              {monthlyContriAmount > 0
+                ? `${formatRupees(monthlyContriAmount)} / person`
+                : 'Not set'}
+            </Text>
+            {monthlyContriAmount > 0 && memberCount > 0 ? (
+              <Text numberOfLines={1} style={styles.metricSub}>
+                Total Expected: {formatRupees(monthlyContriAmount * memberCount)}{' '}
+                for {memberCount} {memberCount === 1 ? 'member' : 'members'}
+              </Text>
+            ) : null}
+          </View>
+
+          {isAdmin && !isArchivedCycle && onUpdateMonthlyContri && (
+            <Pressable
+              onPress={openEditModal}
+              style={({ pressed }) => [
+                styles.editPillBtn,
+                pressed && { opacity: 0.85 },
+              ]}
+            >
+              <Ionicons
+                name="pencil-outline"
+                size={14}
+                color={Colors.deepEspresso}
+              />
+              <Text style={styles.editPillText}>Edit</Text>
+            </Pressable>
+          )}
+        </View>
       </PaperCard>
 
-      {/* Live Approved History Feed */}
+      {middleSlot}
+
+      {/* Live Approved History Feed (3 most recent) */}
       <View style={styles.historyHeader}>
         <Text style={Typography.titleLarge}>Approved History</Text>
-        <StatusPillBadge
-          text={`${approvedHistory.length} entries`}
-          containerColor={Colors.softSand}
-        />
+        {approvedHistory.length > 3 && onViewAllHistory ? (
+          <Pressable
+            onPress={onViewAllHistory}
+            style={({ pressed }) => [
+              styles.viewAllPill,
+              pressed && { opacity: 0.85 },
+            ]}
+          >
+            <Text style={styles.viewAllText}>
+              View All ({approvedHistory.length})
+            </Text>
+            <Ionicons
+              name="arrow-forward"
+              size={14}
+              color={Colors.deepEspresso}
+            />
+          </Pressable>
+        ) : (
+          <StatusPillBadge
+            text={`${approvedHistory.length} entries`}
+            containerColor={Colors.softSand}
+          />
+        )}
       </View>
 
-      {approvedHistory.length === 0 ? (
+      {recentApproved.length === 0 ? (
         <PaperCard containerColor={Colors.lightPeachCream} padding={Tokens.spaceMd}>
           <View style={styles.emptyBox}>
             <Ionicons
@@ -100,11 +238,89 @@ export function FlatOverviewSection({
         </PaperCard>
       ) : (
         <View style={styles.historyList}>
-          {approvedHistory.map((tx) => (
+          {recentApproved.map((tx) => (
             <ApprovedHistoryRow key={tx.id} tx={tx} />
           ))}
         </View>
       )}
+
+      {/* Admin Edit Monthly Contri Modal */}
+      <Modal
+        visible={editModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={closeEditModal}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.modalBackdrop}
+        >
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <Text style={Typography.titleMedium}>
+                Set Monthly Contri (Per Person)
+              </Text>
+              <Pressable
+                onPress={closeEditModal}
+                disabled={saving}
+                style={styles.modalCloseBtn}
+                accessibilityLabel="Close monthly contri editor"
+              >
+                <Ionicons name="close" size={18} color={Colors.deepEspresso} />
+              </Pressable>
+            </View>
+
+            <Text style={[Typography.bodySmall, { color: Colors.espressoMuted }]}>
+              Amount each flatmate contributes per month.
+            </Text>
+
+            <EditorialTextField
+              value={amountInput}
+              onChangeText={(txt) => {
+                setAmountInput(txt.replace(/[^0-9.]/g, '').slice(0, 9));
+                if (editError) setEditError(null);
+              }}
+              label="Monthly Contri Per Person (₹)"
+              placeholder="0"
+              leadingText="₹ "
+              keyboardType="numeric"
+              editable={!saving}
+              returnKeyType="done"
+              onSubmitEditing={() => void handleSave()}
+            />
+
+            {editError && (
+              <Text
+                style={[
+                  Typography.bodySmall,
+                  { color: Colors.rustAccent, fontWeight: '600' },
+                ]}
+              >
+                {editError}
+              </Text>
+            )}
+
+            <View style={styles.modalActions}>
+              <EditorialPillButton
+                text="Cancel"
+                onPress={closeEditModal}
+                variant="SECONDARY_CREAM"
+                compact
+                enabled={!saving}
+                style={{ flex: 1 }}
+              />
+              <EditorialPillButton
+                text={saving ? 'Saving...' : 'Save'}
+                onPress={() => void handleSave()}
+                variant="PRIMARY_TERRACOTTA"
+                compact
+                enabled={!saving}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </View>
   );
 }
@@ -143,10 +359,19 @@ function OverviewMetricTile({
   );
 }
 
-function ApprovedHistoryRow({ tx }: { tx: TransactionWithAuthor }) {
+export function ApprovedHistoryRow({ tx }: { tx: TransactionWithAuthor }) {
   const isContri = tx.type === 'CONTRI';
   const authorName =
     tx.author?.full_name?.trim() || tx.author?.email || 'Flatmate';
+  const isAutoApproved = isAutoApprovedAfter24h(tx);
+  const reviewerName =
+    tx.reviewer?.full_name?.trim() || tx.reviewer?.email || null;
+
+  const verificationLabel = isAutoApproved
+    ? 'Auto-Approved (24h)'
+    : reviewerName
+    ? `Verified by ${reviewerName}`
+    : 'Verified';
 
   const sourceLabel = isContri
     ? 'Contri'
@@ -201,11 +426,14 @@ function ApprovedHistoryRow({ tx }: { tx: TransactionWithAuthor }) {
         </View>
       </View>
 
-      {!!tx.receipt_url && (
-        <View style={styles.receiptWrap}>
-          <ViewReceiptPill receiptUrl={tx.receipt_url} />
-        </View>
-      )}
+      <View style={styles.entryMetaRow}>
+        <StatusPillBadge
+          text={verificationLabel}
+          containerColor={isAutoApproved ? Colors.softSand : Colors.oliveSoft}
+          outlined={false}
+        />
+        {!!tx.receipt_url && <ViewReceiptPill receiptUrl={tx.receipt_url} />}
+      </View>
     </PaperCard>
   );
 }
@@ -238,10 +466,55 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: Colors.espressoMuted,
   },
+  contriTargetTile: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    backgroundColor: Colors.softSand,
+    borderRadius: 14,
+    borderWidth: Tokens.thinBorderWidth,
+    borderColor: Colors.deepEspresso,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  editPillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: Colors.lightPeachCream,
+    borderRadius: Tokens.pillRadius,
+    borderWidth: Tokens.thinBorderWidth,
+    borderColor: Colors.deepEspresso,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  editPillText: {
+    ...Typography.labelSmall,
+    fontWeight: '700',
+    color: Colors.deepEspresso,
+  },
   historyHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
+  },
+  viewAllPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: Colors.softSand,
+    borderRadius: Tokens.pillRadius,
+    borderWidth: Tokens.thinBorderWidth,
+    borderColor: Colors.deepEspresso,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+  },
+  viewAllText: {
+    ...Typography.labelSmall,
+    fontWeight: '700',
+    color: Colors.deepEspresso,
   },
   historyList: {
     gap: Tokens.spaceSm,
@@ -261,8 +534,49 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     gap: 4,
   },
-  receiptWrap: {
+  entryMetaRow: {
     marginTop: 8,
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(74, 53, 37, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: Tokens.spaceXl,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 420,
+    backgroundColor: Colors.paperCream,
+    borderRadius: Tokens.cardRadius,
+    borderWidth: Tokens.borderWidth,
+    borderColor: Colors.deepEspresso,
+    padding: Tokens.spaceLg,
+    gap: Tokens.spaceMd,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  modalCloseBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: Colors.softSand,
+    borderWidth: Tokens.thinBorderWidth,
+    borderColor: Colors.deepEspresso,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 2,
   },
 });

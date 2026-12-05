@@ -2,6 +2,7 @@ import React from 'react';
 import {
   KeyboardTypeOptions,
   Pressable,
+  ReturnKeyTypeOptions,
   StyleProp,
   StyleSheet,
   Text,
@@ -14,7 +15,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Ellipse, Line, Path, Rect } from 'react-native-svg';
 import { Colors, Tokens, Typography } from '../theme/theme';
 import { AppTab } from '../types/app';
-import type { UserRole } from '../types/database';
 
 interface PaperCardProps {
   children: React.ReactNode;
@@ -270,6 +270,9 @@ interface EditorialTextFieldProps {
   secureTextEntry?: boolean;
   multiline?: boolean;
   editable?: boolean;
+  maxLength?: number;
+  returnKeyType?: ReturnKeyTypeOptions;
+  onSubmitEditing?: () => void;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 }
@@ -285,6 +288,9 @@ export function EditorialTextField({
   secureTextEntry = false,
   multiline = false,
   editable = true,
+  maxLength,
+  returnKeyType,
+  onSubmitEditing,
   style,
   testID,
 }: EditorialTextFieldProps) {
@@ -313,6 +319,9 @@ export function EditorialTextField({
           secureTextEntry={secureTextEntry}
           multiline={multiline}
           editable={editable}
+          maxLength={maxLength}
+          returnKeyType={returnKeyType}
+          onSubmitEditing={onSubmitEditing}
           selectionColor={Colors.warmTerracotta}
           style={[Typography.bodyLarge, styles.textInput]}
         />
@@ -676,22 +685,21 @@ export function MinimalFlatLineArt({
 
 interface FlatPoolBottomBarProps {
   activeTab: AppTab;
-  role: UserRole;
   pendingApprovalsCount: number;
+  showQuickAdd?: boolean;
   onSelectTab: (tab: AppTab) => void;
   onQuickAddClick: () => void;
 }
 
 export function FlatPoolBottomBar({
   activeTab,
-  role,
   pendingApprovalsCount,
+  showQuickAdd = true,
   onSelectTab,
   onQuickAddClick,
 }: FlatPoolBottomBarProps) {
   const insets = useSafeAreaInsets();
   const bottomPad = Math.max(insets.bottom, 8);
-  const showApprovalsTab = role === 'ADMIN' || role === 'SUPER_ADMIN';
 
   return (
     <View style={[styles.bottomBarContainer, { paddingBottom: bottomPad }]}>
@@ -713,26 +721,29 @@ export function FlatPoolBottomBar({
         onPress={() => onSelectTab('MEMBERS')}
       />
 
-      <View style={styles.fabSlot}>
-        <Pressable
-          onPress={onQuickAddClick}
-          accessibilityLabel="Add expense or contri"
-          style={({ pressed }) => [styles.fabButton, pressed && { opacity: 0.9 }]}
-        >
-          <Ionicons name="add" size={28} color={Colors.creamWhite} />
-        </Pressable>
-      </View>
-
-      {showApprovalsTab && (
-        <BottomNavItem
-          label="Approvals"
-          selectedIcon="checkmark-circle"
-          unselectedIcon="checkmark-circle-outline"
-          selected={activeTab === 'APPROVALS'}
-          badgeCount={pendingApprovalsCount}
-          onPress={() => onSelectTab('APPROVALS')}
-        />
+      {showQuickAdd && (
+        <View style={styles.fabSlot}>
+          <Pressable
+            onPress={onQuickAddClick}
+            accessibilityLabel="Add expense or contri"
+            style={({ pressed }) => [
+              styles.fabButton,
+              pressed && { opacity: 0.9 },
+            ]}
+          >
+            <Ionicons name="add" size={28} color={Colors.creamWhite} />
+          </Pressable>
+        </View>
       )}
+
+      <BottomNavItem
+        label="Approvals"
+        selectedIcon="checkmark-circle"
+        unselectedIcon="checkmark-circle-outline"
+        selected={activeTab === 'APPROVALS'}
+        badgeCount={pendingApprovalsCount}
+        onPress={() => onSelectTab('APPROVALS')}
+      />
 
       <BottomNavItem
         label="Profile"

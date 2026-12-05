@@ -9,21 +9,53 @@ import React, {
 import { Platform } from 'react-native';
 import type { Session, User } from '@supabase/supabase-js';
 import { completeOAuthFromUrl, signOutUser } from '../lib/auth';
+import { fetchCurrentUserMembership } from '../lib/community';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
-import type { ProfileRow, UserRole } from '../types/database';
+import type {
+  CommunityMembershipWithCommunity,
+  CommunityRow,
+  MembershipStatus,
+  ProfileRow,
+  UserRole,
+} from '../types/database';
+
+const PROFILE_COLUMNS = 'id, full_name, email, created_at';
 
 interface AuthContextValue {
   session: Session | null;
   profile: ProfileRow | null;
+  membership: CommunityMembershipWithCommunity | null;
+  community: CommunityRow | null;
+  membershipStatus: MembershipStatus | null;
   role: UserRole;
   isLoading: boolean;
-  isRefreshingRole: boolean;
+  isRefreshingMembership: boolean;
   profileError: string | null;
-  refreshRole: () => Promise<void>;
+  refreshMembership: () => Promise<void>;
+  setMembershipState: (
+    next: CommunityMembershipWithCommunity | null
+  ) => void;
+  updateCommunityState: (nextCommunity: CommunityRow) => void;
   signOut: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
+
+function extractErrorMessage(err: unknown): string {
+  if (err instanceof Error && err.message) {
+    return err.message;
+  }
+  if (typeof err === 'object' && err !== null && 'message' in err) {
+    const msg = (err as { message?: unknown }).message;
+    if (typeof msg === 'string' && msg.trim().length > 0) {
+      return msg;
+    }
+  }
+  if (typeof err === 'string' && err.trim().length > 0) {
+    return err;
+  }
+  return 'Unknown Supabase error.';
+}
 
 function resolveDisplayName(user: User): string {
   const metaFull = user.user_metadata?.full_name;
@@ -44,58 +76,57 @@ function resolveDisplayName(user: User): string {
 async function fetchOrCreateProfile(user: User): Promise<ProfileRow> {
   const { data: existing, error: selectError } = await supabase
     .from('profiles')
-    .select('*')
+    .select(PROFILE_COLUMNS)
     .eq('id', user.id)
     .maybeSingle();
 
   if (selectError) {
+    console.error('[AuthContext] Error fetching profile:', selectError);
     throw selectError;
   }
   if (existing) {
     return existing;
   }
 
-  // Fallback for users created before the on_auth_user_created trigger existed
-  const { data: inserted, error: insertError } = await supabase
+  const { data: upserted, error: upsertError } = await supabase
     .from('profiles')
-    .insert({
-      id: user.id,
-      full_name: resolveDisplayName(user),
-      email: user.email ?? '',
-      role: 'MEMBER',
-    })
-    .select('*')
-    .single();
+    .upsert(
+      {
+        id: user.id,
+        full_name: resolveDisplayName(user),
+        email: user.email ?? '',
+      },
+      { onConflict: 'id' }
+    )
+    .select(PROFILE_COLUMNS)
+    .maybeSingle();
 
-  if (insertError) {
-    // Handle race condition if trigger inserted concurrently
-    if (insertError.code === '23505') {
-      const { data: retryData, error: retryError } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', user.id)
-        .single();
-      if (retryError) throw retryError;
-      return retryData;
-    }
-    throw insertError;
+  if (upsertError) {
+    console.error('[AuthContext] Error upserting profile:', upsertError);
+    throw upsertError;
+  }
+  if (!upserted) {
+    throw new Error('Profile upsert returned no row for the logged-in user.');
   }
 
-  return inserted;
+  return upserted;
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<ProfileRow | null>(null);
+  const [membership, setMembership] =
+    useState<CommunityMembershipWithCommunity | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [isRefreshingRole, setIsRefreshingRole] = useState(false);
+  const [isRefreshingMembership, setIsRefreshingMembership] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
   const hasProfileRef = useRef(false);
 
-  const syncProfileForSession = useCallback(
+  const syncUserAndCommunity = useCallback(
     async (nextSession: Session | null) => {
       if (!nextSession?.user) {
         setProfile(null);
+        setMembership(null);
         setProfileError(null);
         setIsLoading(false);
         return;
@@ -104,16 +135,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setProfileError(null);
       try {
         const userProfile = await fetchOrCreateProfile(nextSession.user);
+        const userMembership = await fetchCurrentUserMembership(
+          nextSession.user.id
+        );
         hasProfileRef.current = true;
         setProfile(userProfile);
+        setMembership(userMembership);
       } catch (err) {
+        console.error('[AuthContext] syncUserAndCommunity failed:', err);
         hasProfileRef.current = false;
         setProfile(null);
-        setProfileError(
-          err instanceof Error
-            ? err.message
-            : 'Could not load profile from Supabase.'
-        );
+        setMembership(null);
+        setProfileError(extractErrorMessage(err));
       } finally {
         setIsLoading(false);
       }
@@ -129,6 +162,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (mounted) {
           setSession(null);
           setProfile(null);
+          setMembership(null);
           setIsLoading(false);
         }
         return;
@@ -143,8 +177,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         try {
           await completeOAuthFromUrl(window.location.href);
           window.history.replaceState({}, document.title, '/');
-        } catch {
-          // Unauthenticated state will render AuthScreen
+        } catch (err) {
+          console.error('[AuthContext] OAuth callback error:', err);
         }
       }
 
@@ -152,7 +186,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!mounted) return;
       const initialSession = data.session ?? null;
       setSession(initialSession);
-      await syncProfileForSession(initialSession);
+      await syncUserAndCommunity(initialSession);
     };
 
     init();
@@ -166,10 +200,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!hasProfileRef.current) {
           setIsLoading(true);
         }
-        void syncProfileForSession(nextSession);
+        void syncUserAndCommunity(nextSession);
       } else {
         hasProfileRef.current = false;
         setProfile(null);
+        setMembership(null);
         setProfileError(null);
         setIsLoading(false);
       }
@@ -179,43 +214,60 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       mounted = false;
       subscription.unsubscribe();
     };
-  }, [syncProfileForSession]);
+  }, [syncUserAndCommunity]);
 
-  const refreshRole = useCallback(async () => {
+  const refreshMembership = useCallback(async () => {
     if (!session?.user) return;
-    setIsRefreshingRole(true);
+    setIsRefreshingMembership(true);
     setProfileError(null);
     try {
-      const updated = await fetchOrCreateProfile(session.user);
-      setProfile(updated);
+      const [updatedProfile, updatedMembership] = await Promise.all([
+        fetchOrCreateProfile(session.user),
+        fetchCurrentUserMembership(session.user.id),
+      ]);
+      setProfile(updatedProfile);
+      setMembership(updatedMembership);
     } catch (err) {
-      setProfileError(
-        err instanceof Error ? err.message : 'Failed to refresh role.'
-      );
+      console.error('[AuthContext] refreshMembership failed:', err);
+      setProfileError(extractErrorMessage(err));
     } finally {
-      setIsRefreshingRole(false);
+      setIsRefreshingMembership(false);
     }
   }, [session]);
+
+  const updateCommunityState = useCallback((nextCommunity: CommunityRow) => {
+    setMembership((prev) =>
+      prev ? { ...prev, community: nextCommunity } : prev
+    );
+  }, []);
 
   const signOut = useCallback(async () => {
     await signOutUser();
     hasProfileRef.current = false;
     setProfile(null);
+    setMembership(null);
     setProfileError(null);
   }, []);
 
-  const role: UserRole = profile?.role ?? 'MEMBER';
+  const role: UserRole = membership?.role ?? 'MEMBER';
+  const community = membership?.community ?? null;
+  const membershipStatus: MembershipStatus | null = membership?.status ?? null;
 
   return (
     <AuthContext.Provider
       value={{
         session,
         profile,
+        membership,
+        community,
+        membershipStatus,
         role,
         isLoading,
-        isRefreshingRole,
+        isRefreshingMembership,
         profileError,
-        refreshRole,
+        refreshMembership,
+        setMembershipState: setMembership,
+        updateCommunityState,
         signOut,
       }}
     >

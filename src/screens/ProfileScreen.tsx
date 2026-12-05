@@ -10,12 +10,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { PaperCard, StatusPillBadge } from '../components/FlatPoolComponents';
 import { useAuth } from '../context/AuthContext';
 import { Colors, Tokens, Typography } from '../theme/theme';
-import { UserRole, UserRoleLabel } from '../types/database';
+import { UserRole } from '../types/database';
 
 const ROLE_BADGE_COLOR: Record<UserRole, string> = {
   MEMBER: Colors.softSand,
   ADMIN: Colors.terracottaSoft,
-  SUPER_ADMIN: Colors.oliveSoft,
 };
 
 interface ProfileScreenProps {
@@ -23,8 +22,14 @@ interface ProfileScreenProps {
 }
 
 export function ProfileScreen({ role }: ProfileScreenProps) {
-  const { profile, isRefreshingRole, profileError, refreshRole, signOut } =
-    useAuth();
+  const {
+    profile,
+    community,
+    isRefreshingMembership,
+    profileError,
+    refreshMembership,
+    signOut,
+  } = useAuth();
   const [signingOut, setSigningOut] = useState(false);
 
   const handleSignOut = async () => {
@@ -39,53 +44,70 @@ export function ProfileScreen({ role }: ProfileScreenProps) {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.content}>
-        <PaperCard containerColor={Colors.lightPeachCream}>
-          <View style={styles.identityBlock}>
-            <View style={styles.nameRow}>
-              <Text style={[Typography.titleLarge, { flex: 1 }]}>
-                {profile?.full_name || 'Flatmate'}
+        <View style={{ gap: Tokens.spaceMd }}>
+          <PaperCard containerColor={Colors.lightPeachCream}>
+            <View style={styles.identityBlock}>
+              <View style={styles.nameRow}>
+                <Text style={[Typography.titleLarge, { flex: 1 }]}>
+                  {profile?.full_name || 'Flatmate'}
+                </Text>
+                <StatusPillBadge
+                  text={role}
+                  containerColor={ROLE_BADGE_COLOR[role]}
+                />
+              </View>
+              <Text style={Typography.bodyMedium}>
+                {profile?.email || ''}
               </Text>
-              <StatusPillBadge
-                text={UserRoleLabel[role]}
-                containerColor={ROLE_BADGE_COLOR[role]}
-              />
             </View>
-            <Text style={Typography.bodyMedium}>
-              {profile?.email || ''}
-            </Text>
-          </View>
-        </PaperCard>
+          </PaperCard>
 
-        {profileError && (
-          <Text style={[Typography.bodySmall, styles.errorText]}>
-            {profileError}
-          </Text>
-        )}
+          {community && (
+            <PaperCard containerColor={Colors.softSand} padding={Tokens.spaceMd}>
+              <View style={styles.communityRow}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={Typography.labelSmall}>Active Flat</Text>
+                  <Text style={Typography.titleMedium}>{community.name}</Text>
+                </View>
+                <StatusPillBadge
+                  text={community.invite_code}
+                  containerColor={Colors.lightPeachCream}
+                />
+              </View>
+            </PaperCard>
+          )}
+
+          {profileError && (
+            <Text style={[Typography.bodySmall, styles.errorText]}>
+              {profileError}
+            </Text>
+          )}
+        </View>
 
         <View style={styles.actions}>
           <Pressable
-            onPress={refreshRole}
-            disabled={isRefreshingRole || signingOut}
+            onPress={() => void refreshMembership()}
+            disabled={isRefreshingMembership || signingOut}
             style={({ pressed }) => [
               styles.refreshButton,
-              pressed && !isRefreshingRole && { opacity: 0.9 },
-              (isRefreshingRole || signingOut) && { opacity: 0.7 },
+              pressed && !isRefreshingMembership && { opacity: 0.9 },
+              (isRefreshingMembership || signingOut) && { opacity: 0.7 },
             ]}
           >
-            {isRefreshingRole ? (
+            {isRefreshingMembership ? (
               <ActivityIndicator size="small" color={Colors.creamWhite} />
             ) : (
-              <Text style={styles.refreshButtonText}>Refresh Role</Text>
+              <Text style={styles.refreshButtonText}>Refresh Status</Text>
             )}
           </Pressable>
 
           <Pressable
             onPress={handleSignOut}
-            disabled={signingOut || isRefreshingRole}
+            disabled={signingOut || isRefreshingMembership}
             style={({ pressed }) => [
               styles.signOutButton,
               pressed && !signingOut && { opacity: 0.88 },
-              (signingOut || isRefreshingRole) && { opacity: 0.7 },
+              (signingOut || isRefreshingMembership) && { opacity: 0.7 },
             ]}
           >
             {signingOut ? (
@@ -120,10 +142,15 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 10,
   },
+  communityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
   errorText: {
     color: Colors.rustAccent,
     fontWeight: '600',
-    marginTop: 8,
   },
   actions: {
     gap: 12,

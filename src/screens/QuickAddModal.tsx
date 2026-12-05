@@ -35,14 +35,22 @@ interface SelectedReceipt {
 
 interface QuickAddModalProps {
   visible: boolean;
+  communityId: string;
+  cycleId: string | null;
   userId: string;
+  initialMode?: QuickAddMode;
+  initialAmount?: string;
   onDismiss: () => void;
   onSubmitted: () => Promise<void>;
 }
 
 export function QuickAddModal({
   visible,
+  communityId,
+  cycleId,
   userId,
+  initialMode = 'ADD_EXPENSE',
+  initialAmount = '',
   onDismiss,
   onSubmitted,
 }: QuickAddModalProps) {
@@ -59,14 +67,15 @@ export function QuickAddModal({
 
   useEffect(() => {
     if (visible) {
-      setAmountText('');
+      setMode(initialMode);
+      setAmountText(initialAmount);
       setNote('');
       setPaymentSource('CONTRI_POOL');
       setReceipt(null);
       setErrorMsg(null);
       setSubmitting(false);
     }
-  }, [visible]);
+  }, [visible, initialMode, initialAmount]);
 
   const handleModeChange = (nextMode: QuickAddMode) => {
     setMode(nextMode);
@@ -143,6 +152,11 @@ export function QuickAddModal({
       return;
     }
 
+    if (!cycleId) {
+      setErrorMsg('No active billing cycle found.');
+      return;
+    }
+
     setSubmitting(true);
     try {
       let receiptUrl: string | null = null;
@@ -156,6 +170,8 @@ export function QuickAddModal({
 
       if (mode === 'ADD_EXPENSE') {
         await createExpenseTransaction({
+          communityId,
+          cycleId,
           userId,
           amount: parsedAmount,
           note,
@@ -164,6 +180,8 @@ export function QuickAddModal({
         });
       } else {
         await createContriTransaction({
+          communityId,
+          cycleId,
           userId,
           amount: parsedAmount,
           note,

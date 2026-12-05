@@ -37,3 +37,23 @@ export function toInitials(name: string): string {
   return 'FP';
 }
 
+export function getErrorMessage(
+  err: unknown,
+  fallback: string = 'Something went wrong.'
+): string {
+  if (err instanceof Error && err.message.trim().length > 0) {
+    return err.message;
+  }
+  if (typeof err === 'object' && err !== null && 'message' in err) {
+    const msg = (err as { message?: unknown }).message;
+    if (typeof msg === 'string' && msg.trim().length > 0) {
+      return msg;
+    }
+  }
+  if (typeof err === 'string' && err.trim().length > 0) {
+    return err;
+  }
+  return fallback;
+}
+
+
