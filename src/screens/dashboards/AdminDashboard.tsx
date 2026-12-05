@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Pressable,
   RefreshControl,
@@ -70,28 +70,42 @@ export function AdminDashboard({
 }: AdminDashboardProps) {
   const [cancelingId, setCancelingId] = useState<string | null>(null);
 
-  const activeMemberCount = members.filter((m) => m.status === 'ACTIVE').length;
-  const pendingJoinCount = members.filter((m) => m.status === 'PENDING').length;
-  const pendingMemberTxCount = transactions.filter(
-    (t) =>
-      t.status === 'PENDING' &&
-      t.user_id !== currentUserId &&
-      t.author?.role === 'MEMBER'
-  ).length;
+  const activeMemberCount = useMemo(
+    () => members.filter((m) => m.status === 'ACTIVE').length,
+    [members]
+  );
+  const pendingJoinCount = useMemo(
+    () => members.filter((m) => m.status === 'PENDING').length,
+    [members]
+  );
+  const pendingMemberTxCount = useMemo(
+    () =>
+      transactions.filter(
+        (t) =>
+          t.status === 'PENDING' &&
+          t.user_id !== currentUserId &&
+          t.author?.role === 'MEMBER'
+      ).length,
+    [transactions, currentUserId]
+  );
   const totalAttentionCount = pendingJoinCount + pendingMemberTxCount;
 
-  const myRequests = transactions.filter(
-    (t) =>
-      t.user_id === currentUserId &&
-      (t.status === 'REVIEW_WINDOW' ||
-        t.status === 'FROZEN' ||
-        t.status === 'PENDING' ||
-        t.status === 'REJECTED') &&
-      !(
-        t.status === 'REVIEW_WINDOW' &&
-        t.auto_approve_at &&
-        Date.now() >= new Date(t.auto_approve_at).getTime()
-      )
+  const myRequests = useMemo(
+    () =>
+      transactions.filter(
+        (t) =>
+          t.user_id === currentUserId &&
+          (t.status === 'REVIEW_WINDOW' ||
+            t.status === 'FROZEN' ||
+            t.status === 'PENDING' ||
+            t.status === 'REJECTED') &&
+          !(
+            t.status === 'REVIEW_WINDOW' &&
+            t.auto_approve_at &&
+            Date.now() >= new Date(t.auto_approve_at).getTime()
+          )
+      ),
+    [transactions, currentUserId]
   );
 
   const handleCancel = async (txId: string) => {

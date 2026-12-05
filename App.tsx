@@ -522,10 +522,8 @@ function NavigationShell({
         await loadCommunityData();
         showToast('Monthly Contri updated.', 'positive');
       } catch (err) {
-        const message =
-          err instanceof Error
-            ? err.message
-            : 'Could not update Monthly Contri.';
+        console.error('[App] Update Monthly Contri error:', err);
+        const message = getErrorMessage(err, 'Could not update Monthly Contri.');
         setDataError(message);
         throw err;
       }
@@ -535,7 +533,6 @@ function NavigationShell({
 
   const handleRolloverConfirm = useCallback(
     async (params: {
-      nextLabel: string;
       baseContri: number;
       memberDues: RolloverMemberDueInput[];
     }) => {
@@ -543,8 +540,7 @@ function NavigationShell({
       try {
         const newCycle = await rolloverBillingCycle({
           communityId: community.id,
-          activeCycleId: activeCycle?.id ?? null,
-          nextLabel: params.nextLabel,
+          activeCycle,
           baseContri: params.baseContri,
           memberDues: params.memberDues,
         });
@@ -558,7 +554,7 @@ function NavigationShell({
         throw err;
       }
     },
-    [community.id, activeCycle?.id, loadCommunityData, showToast]
+    [community.id, activeCycle, loadCommunityData, showToast]
   );
 
   const handleDismissDue = useCallback(
@@ -568,9 +564,8 @@ function NavigationShell({
         await dismissCycleDue(dueId);
         await loadCommunityData();
       } catch (err) {
-        setDataError(
-          err instanceof Error ? err.message : 'Could not dismiss notice.'
-        );
+        console.error('[App] Dismiss due error:', err);
+        setDataError(getErrorMessage(err, 'Could not dismiss notice.'));
       }
     },
     [loadCommunityData]

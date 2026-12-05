@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -25,6 +26,7 @@ import {
 } from '../lib/transactions';
 import { Colors, Tokens, Typography } from '../theme/theme';
 import type { PaymentSource } from '../types/database';
+import { getErrorMessage, validatePositiveAmount } from '../utils/format';
 
 type QuickAddMode = 'ADD_EXPENSE' | 'ADD_CONTRI';
 
@@ -42,6 +44,36 @@ interface QuickAddModalProps {
   initialAmount?: string;
   onDismiss: () => void;
   onSubmitted: () => Promise<void>;
+}
+
+async function prepareCompressedReceipt(
+  asset: ImagePicker.ImagePickerAsset
+): Promise<SelectedReceipt> {
+  try {
+    const actions: ImageManipulator.Action[] =
+      asset.width && asset.width > 1080 ? [{ resize: { width: 1080 } }] : [];
+
+    const manipulated = await ImageManipulator.manipulateAsync(
+      asset.uri,
+      actions,
+      {
+        compress: 0.6,
+        format: ImageManipulator.SaveFormat.JPEG,
+        base64: true,
+      }
+    );
+
+    return {
+      uri: manipulated.uri,
+      base64: manipulated.base64 ?? asset.base64 ?? null,
+    };
+  } catch (err) {
+    console.error('[QuickAddModal] Image compression fallback:', err);
+    return {
+      uri: asset.uri,
+      base64: asset.base64 ?? null,
+    };
+  }
 }
 
 export function QuickAddModal({
@@ -63,7 +95,9 @@ export function QuickAddModal({
     useState<PaymentSource>('CONTRI_POOL');
   const [receipt, setReceipt] = useState<SelectedReceipt | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [amountError, setAmountError] = useState<string | null>(null);
+  const [noteError, setNoteError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   useEffect(() => {
     if (visible) {
@@ -72,39 +106,43 @@ export function QuickAddModal({
       setNote('');
       setPaymentSource('CONTRI_POOL');
       setReceipt(null);
-      setErrorMsg(null);
+      setAmountError(null);
+      setNoteError(null);
+      setSubmitError(null);
       setSubmitting(false);
     }
   }, [visible, initialMode, initialAmount]);
 
   const handleModeChange = (nextMode: QuickAddMode) => {
     setMode(nextMode);
-    setErrorMsg(null);
+    setAmountError(null);
+    setNoteError(null);
+    setSubmitError(null);
   };
 
   const handleTakePhoto = async () => {
-    setErrorMsg(null);
+    setSubmitError(null);
     try {
       if (Platform.OS !== 'web') {
         const perm = await ImagePicker.requestCameraPermissionsAsync();
         if (!perm.granted) {
-          setErrorMsg('Camera permission is needed to take a receipt photo.');
+          setSubmitError(
+            'Camera permission is needed to take a receipt photo.'
+          );
           return;
         }
       }
       const result = await ImagePicker.launchCameraAsync({
         mediaTypes: ['images'],
-        quality: 0.6,
-        base64: true,
+        quality: 0.7,
       });
       if (!result.canceled && result.assets[0]?.uri) {
-        setReceipt({
-          uri: result.assets[0].uri,
-          base64: result.assets[0].base64,
-        });
+        const prepared = await prepareCompressedReceipt(result.assets[0]);
+        setReceipt(prepared);
       }
-    } catch {
-      setErrorMsg(
+    } catch (err) {
+      console.error('[QuickAddModal] Camera launch failed:', err);
+      setSubmitError(
         Platform.OS === 'web'
           ? 'Camera unavailable in this browser. Use Upload instead.'
           : 'Could not open camera.'
@@ -113,47 +151,59 @@ export function QuickAddModal({
   };
 
   const handlePickImage = async () => {
-    setErrorMsg(null);
+    setSubmitError(null);
     try {
       if (Platform.OS !== 'web') {
         const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
         if (!perm.granted) {
-          setErrorMsg('Gallery permission is needed to upload a receipt.');
+          setSubmitError(
+            'Gallery permission is needed to upload a receipt.'
+          );
           return;
         }
       }
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
-        quality: 0.6,
-        base64: true,
+        quality: 0.7,
       });
       if (!result.canceled && result.assets[0]?.uri) {
-        setReceipt({
-          uri: result.assets[0].uri,
-          base64: result.assets[0].base64,
-        });
+        const prepared = await prepareCompressedReceipt(result.assets[0]);
+        setReceipt(prepared);
       }
-    } catch {
-      setErrorMsg('Could not open photo library.');
+    } catch (err) {
+      console.error('[QuickAddModal] Gallery pick failed:', err);
+      setSubmitError('Could not open photo library.');
     }
   };
 
   const handleSubmit = async () => {
-    setErrorMsg(null);
-    const parsedAmount = Number(amountText);
+    if (submitting) return;
+    setAmountError(null);
+    setNoteError(null);
+    setSubmitError(null);
 
-    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      setErrorMsg('Please enter an amount greater than ₹0.');
-      return;
+    const amountCheck = validatePositiveAmount(amountText);
+    let hasValidationError = false;
+
+    if (amountCheck.error || amountCheck.value === null) {
+      setAmountError(
+        amountCheck.error ?? 'Please enter a valid amount greater than ₹0.'
+      );
+      hasValidationError = true;
     }
 
-    if (mode === 'ADD_EXPENSE' && note.trim().length === 0) {
-      setErrorMsg('Please enter an item or note for this expense.');
+    const trimmedNote = note.trim();
+    if (mode === 'ADD_EXPENSE' && trimmedNote.length < 2) {
+      setNoteError('Please enter at least 2 characters for the expense note.');
+      hasValidationError = true;
+    }
+
+    if (hasValidationError || amountCheck.value === null) {
       return;
     }
 
     if (!cycleId) {
-      setErrorMsg('No active billing cycle found.');
+      setSubmitError('No active billing cycle found.');
       return;
     }
 
@@ -161,11 +211,17 @@ export function QuickAddModal({
     try {
       let receiptUrl: string | null = null;
       if (receipt) {
-        receiptUrl = await uploadReceiptImage({
-          userId,
-          uri: receipt.uri,
-          base64: receipt.base64,
-        });
+        try {
+          receiptUrl = await uploadReceiptImage({
+            userId,
+            uri: receipt.uri,
+            base64: receipt.base64,
+          });
+        } catch (uploadErr) {
+          console.error('[QuickAddModal] Receipt upload failed:', uploadErr);
+          setSubmitError('Receipt upload failed. Try again.');
+          return;
+        }
       }
 
       if (mode === 'ADD_EXPENSE') {
@@ -173,8 +229,8 @@ export function QuickAddModal({
           communityId,
           cycleId,
           userId,
-          amount: parsedAmount,
-          note,
+          amount: amountCheck.value,
+          note: trimmedNote,
           paymentSource,
           receiptUrl,
         });
@@ -183,17 +239,16 @@ export function QuickAddModal({
           communityId,
           cycleId,
           userId,
-          amount: parsedAmount,
-          note,
+          amount: amountCheck.value,
+          note: trimmedNote,
           receiptUrl,
         });
       }
       await onSubmitted();
       onDismiss();
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Could not submit transaction.'
-      );
+      console.error('[QuickAddModal] Transaction submit failed:', err);
+      setSubmitError(getErrorMessage(err, 'Could not submit transaction.'));
     } finally {
       setSubmitting(false);
     }
@@ -204,10 +259,10 @@ export function QuickAddModal({
       visible={visible}
       animationType="slide"
       transparent
-      onRequestClose={onDismiss}
+      onRequestClose={submitting ? undefined : onDismiss}
     >
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.backdrop}
       >
         <Pressable
@@ -228,7 +283,10 @@ export function QuickAddModal({
               onPress={onDismiss}
               disabled={submitting}
               accessibilityLabel="Close"
-              style={styles.closeButton}
+              style={({ pressed }) => [
+                styles.closeButton,
+                pressed && !submitting && { opacity: 0.75 },
+              ]}
             >
               <Ionicons name="close" size={20} color={Colors.deepEspresso} />
             </Pressable>
@@ -251,27 +309,47 @@ export function QuickAddModal({
               selectedTextColor={Colors.lightPeachCream}
             />
 
-            <EditorialTextField
-              value={amountText}
-              onChangeText={(txt) =>
-                setAmountText(txt.replace(/[^0-9.]/g, '').slice(0, 9))
-              }
-              label="Amount (₹)"
-              placeholder="0"
-              leadingText="₹ "
-              keyboardType="numeric"
-              editable={!submitting}
-            />
+            <View style={styles.fieldGroup}>
+              <EditorialTextField
+                value={amountText}
+                onChangeText={(txt) => {
+                  setAmountText(txt.replace(/[^0-9.]/g, '').slice(0, 10));
+                  if (amountError) setAmountError(null);
+                  if (submitError) setSubmitError(null);
+                }}
+                label="Amount (₹)"
+                placeholder="0"
+                leadingText="₹ "
+                keyboardType="decimal-pad"
+                editable={!submitting}
+              />
+              {amountError && (
+                <Text style={[Typography.bodySmall, styles.errorText]}>
+                  {amountError}
+                </Text>
+              )}
+            </View>
 
             {mode === 'ADD_EXPENSE' ? (
               <>
-                <EditorialTextField
-                  value={note}
-                  onChangeText={setNote}
-                  label="Item / Note"
-                  placeholder="e.g. Milk, vegetables, Wi-Fi bill"
-                  editable={!submitting}
-                />
+                <View style={styles.fieldGroup}>
+                  <EditorialTextField
+                    value={note}
+                    onChangeText={(txt) => {
+                      setNote(txt);
+                      if (noteError) setNoteError(null);
+                      if (submitError) setSubmitError(null);
+                    }}
+                    label="Item / Note"
+                    placeholder="e.g. Milk, vegetables, Wi-Fi bill"
+                    editable={!submitting}
+                  />
+                  {noteError && (
+                    <Text style={[Typography.bodySmall, styles.errorText]}>
+                      {noteError}
+                    </Text>
+                  )}
+                </View>
 
                 <View style={{ gap: 6 }}>
                   <Text style={[Typography.labelMedium, { marginLeft: 4 }]}>
@@ -292,7 +370,10 @@ export function QuickAddModal({
             ) : (
               <EditorialTextField
                 value={note}
-                onChangeText={setNote}
+                onChangeText={(txt) => {
+                  setNote(txt);
+                  if (submitError) setSubmitError(null);
+                }}
                 label="Note (Optional)"
                 placeholder="Monthly Contri"
                 editable={!submitting}
@@ -334,7 +415,7 @@ export function QuickAddModal({
                     disabled={submitting}
                     style={({ pressed }) => [
                       styles.receiptPillBtn,
-                      pressed && !submitting && { opacity: 0.85 },
+                      pressed && !submitting && { opacity: 0.75 },
                     ]}
                   >
                     <Ionicons
@@ -350,7 +431,7 @@ export function QuickAddModal({
                     disabled={submitting}
                     style={({ pressed }) => [
                       styles.receiptPillBtn,
-                      pressed && !submitting && { opacity: 0.85 },
+                      pressed && !submitting && { opacity: 0.75 },
                     ]}
                   >
                     <Ionicons
@@ -364,14 +445,14 @@ export function QuickAddModal({
               )}
             </View>
 
-            {errorMsg && (
+            {submitError && (
               <Text style={[Typography.bodySmall, styles.errorText]}>
-                {errorMsg}
+                {submitError}
               </Text>
             )}
 
             <Pressable
-              onPress={handleSubmit}
+              onPress={() => void handleSubmit()}
               disabled={submitting}
               style={({ pressed }) => [
                 styles.submitButton,
@@ -381,7 +462,7 @@ export function QuickAddModal({
                       ? Colors.warmTerracotta
                       : Colors.oliveSage,
                 },
-                pressed && !submitting && { opacity: 0.9 },
+                pressed && !submitting && { opacity: 0.75 },
                 submitting && { opacity: 0.75 },
               ]}
             >
@@ -450,6 +531,9 @@ const styles = StyleSheet.create({
     paddingVertical: Tokens.spaceMd,
     gap: Tokens.spaceLg,
   },
+  fieldGroup: {
+    gap: 5,
+  },
   receiptActionRow: {
     flexDirection: 'row',
     gap: Tokens.spaceSm,
@@ -513,6 +597,11 @@ const styles = StyleSheet.create({
     borderColor: Colors.deepEspresso,
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: Colors.deepEspresso,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 2,
   },
   submitButtonText: {
     ...Typography.labelLarge,

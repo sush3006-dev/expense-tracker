@@ -123,6 +123,20 @@ export async function signInWithGoogle() {
   }
 }
 
+export async function sendPasswordResetEmail(email: string) {
+  if (!isSupabaseConfigured) {
+    throw new Error('Add your Supabase URL and Anon Key to .env first.');
+  }
+  const cleanEmail = email.trim();
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    throw new Error('Enter your email above to receive a reset link.');
+  }
+  const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+    redirectTo: getAuthRedirectUri(),
+  });
+  if (error) throw error;
+}
+
 export async function signOutUser() {
   const { error } = await supabase.auth.signOut();
   if (error) throw error;

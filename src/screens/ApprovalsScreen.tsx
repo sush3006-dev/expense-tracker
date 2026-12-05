@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -66,43 +66,60 @@ export function ApprovalsScreen({
   const isAdmin = role === 'ADMIN';
 
   // ADMIN queues
-  const pendingJoinRequests = isAdmin
-    ? members.filter((m) => m.status === 'PENDING')
-    : [];
+  const pendingJoinRequests = useMemo(
+    () => (isAdmin ? members.filter((m) => m.status === 'PENDING') : []),
+    [isAdmin, members]
+  );
 
-  const pendingMemberTxs = isAdmin
-    ? transactions.filter(
-        (t) =>
-          t.status === 'PENDING' &&
-          t.user_id !== currentUserId &&
-          t.author?.role === 'MEMBER'
-      )
-    : [];
+  const pendingMemberTxs = useMemo(
+    () =>
+      isAdmin
+        ? transactions.filter(
+            (t) =>
+              t.status === 'PENDING' &&
+              t.user_id !== currentUserId &&
+              t.author?.role === 'MEMBER'
+          )
+        : [],
+    [isAdmin, transactions, currentUserId]
+  );
 
-  const myFrozenAdminTxs = isAdmin
-    ? transactions.filter(
-        (t) => t.status === 'FROZEN' && t.user_id === currentUserId
-      )
-    : [];
+  const myFrozenAdminTxs = useMemo(
+    () =>
+      isAdmin
+        ? transactions.filter(
+            (t) => t.status === 'FROZEN' && t.user_id === currentUserId
+          )
+        : [],
+    [isAdmin, transactions, currentUserId]
+  );
 
   // MEMBER queues
-  const adminReviewWindowTxs = !isAdmin
-    ? transactions.filter(
-        (t) =>
-          t.user_id !== currentUserId &&
-          t.author?.role === 'ADMIN' &&
-          isInActiveReviewWindow(t)
-      )
-    : [];
+  const adminReviewWindowTxs = useMemo(
+    () =>
+      !isAdmin
+        ? transactions.filter(
+            (t) =>
+              t.user_id !== currentUserId &&
+              t.author?.role === 'ADMIN' &&
+              isInActiveReviewWindow(t)
+          )
+        : [],
+    [isAdmin, transactions, currentUserId]
+  );
 
-  const frozenAdminTxs = !isAdmin
-    ? transactions.filter(
-        (t) =>
-          t.status === 'FROZEN' &&
-          t.user_id !== currentUserId &&
-          t.author?.role === 'ADMIN'
-      )
-    : [];
+  const frozenAdminTxs = useMemo(
+    () =>
+      !isAdmin
+        ? transactions.filter(
+            (t) =>
+              t.status === 'FROZEN' &&
+              t.user_id !== currentUserId &&
+              t.author?.role === 'ADMIN'
+          )
+        : [],
+    [isAdmin, transactions, currentUserId]
+  );
 
   const handleAcceptJoin = async (membershipId: string) => {
     setJoinBusy({ id: membershipId, action: 'ACCEPT' });

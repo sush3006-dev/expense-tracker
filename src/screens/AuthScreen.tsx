@@ -14,11 +14,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { EditorialTextField } from '../components/FlatPoolComponents';
 import {
+  sendPasswordResetEmail,
   signInWithEmail,
   signInWithGoogle,
   signUpWithEmail,
 } from '../lib/auth';
 import { Colors, Tokens, Typography } from '../theme/theme';
+import { getErrorMessage } from '../utils/format';
 
 const FLATPOOL_LOGO = require('../../assets/images/ic_flatpool_logo_1796247738915.jpg');
 
@@ -31,9 +33,9 @@ export function AuthScreen() {
   const [password, setPassword] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
-  const [loadingAction, setLoadingAction] = useState<'EMAIL' | 'GOOGLE' | null>(
-    null
-  );
+  const [loadingAction, setLoadingAction] = useState<
+    'EMAIL' | 'GOOGLE' | 'RESET' | null
+  >(null);
 
   const isSignUp = mode === 'SIGN_UP';
   const isBusy = loadingAction !== null;
@@ -52,7 +54,7 @@ export function AuthScreen() {
     const cleanName = fullName.trim();
 
     if (isSignUp && cleanName.length < 2) {
-      setErrorMsg('Please enter your full name.');
+      setErrorMsg('Please enter your full name (at least 2 characters).');
       return;
     }
     if (!cleanEmail.includes('@')) {
@@ -76,9 +78,8 @@ export function AuthScreen() {
         await signInWithEmail(cleanEmail, password);
       }
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Authentication failed.'
-      );
+      console.error('[AuthScreen] Email auth failed:', err);
+      setErrorMsg(getErrorMessage(err, 'Authentication failed.'));
     } finally {
       setLoadingAction(null);
     }
@@ -91,9 +92,29 @@ export function AuthScreen() {
     try {
       await signInWithGoogle();
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Google sign-in failed.'
-      );
+      console.error('[AuthScreen] Google auth failed:', err);
+      setErrorMsg(getErrorMessage(err, 'Google sign-in failed.'));
+    } finally {
+      setLoadingAction(null);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    setErrorMsg(null);
+    setInfoMsg(null);
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setErrorMsg('Enter your email above to receive a password reset link.');
+      return;
+    }
+
+    setLoadingAction('RESET');
+    try {
+      await sendPasswordResetEmail(cleanEmail);
+      setInfoMsg(`Password reset link sent to ${cleanEmail}.`);
+    } catch (err) {
+      console.error('[AuthScreen] Password reset failed:', err);
+      setErrorMsg(getErrorMessage(err, 'Could not send password reset email.'));
     } finally {
       setLoadingAction(null);
     }
@@ -102,7 +123,7 @@ export function AuthScreen() {
   return (
     <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.flex}
       >
         <ScrollView
@@ -134,7 +155,7 @@ export function AuthScreen() {
               disabled={isBusy}
               style={({ pressed }) => [
                 styles.googleButton,
-                pressed && !isBusy && { opacity: 0.88 },
+                pressed && !isBusy && { opacity: 0.75 },
                 isBusy && { opacity: 0.7 },
               ]}
             >
@@ -190,6 +211,26 @@ export function AuthScreen() {
                 editable={!isBusy}
               />
 
+              {!isSignUp && (
+                <Pressable
+                  onPress={() => void handleForgotPassword()}
+                  disabled={isBusy}
+                  style={({ pressed }) => [
+                    styles.forgotRow,
+                    pressed && !isBusy && { opacity: 0.75 },
+                  ]}
+                >
+                  {loadingAction === 'RESET' ? (
+                    <ActivityIndicator
+                      size="small"
+                      color={Colors.warmTerracotta}
+                    />
+                  ) : (
+                    <Text style={styles.forgotText}>Forgot Password?</Text>
+                  )}
+                </Pressable>
+              )}
+
               {errorMsg && (
                 <Text style={[Typography.bodySmall, styles.errorText]}>
                   {errorMsg}
@@ -208,7 +249,7 @@ export function AuthScreen() {
                 disabled={isBusy}
                 style={({ pressed }) => [
                   styles.primaryButton,
-                  pressed && !isBusy && { opacity: 0.9 },
+                  pressed && !isBusy && { opacity: 0.75 },
                   isBusy && { opacity: 0.75 },
                 ]}
               >
@@ -226,7 +267,10 @@ export function AuthScreen() {
             <Pressable
               onPress={handleToggleMode}
               disabled={isBusy}
-              style={styles.toggleLink}
+              style={({ pressed }) => [
+                styles.toggleLink,
+                pressed && !isBusy && { opacity: 0.75 },
+              ]}
             >
               <Text style={[Typography.bodyMedium, styles.toggleText]}>
                 {isSignUp
@@ -318,6 +362,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 10,
+    shadowColor: Colors.deepEspresso,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    elevation: 2,
   },
   googleButtonText: {
     ...Typography.labelLarge,
@@ -341,6 +390,16 @@ const styles = StyleSheet.create({
   form: {
     gap: 14,
   },
+  forgotRow: {
+    alignSelf: 'flex-end',
+    paddingVertical: 2,
+    paddingHorizontal: 4,
+  },
+  forgotText: {
+    ...Typography.labelMedium,
+    fontWeight: '700',
+    color: Colors.warmTerracotta,
+  },
   errorText: {
     color: Colors.rustAccent,
     marginLeft: 4,
@@ -360,6 +419,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 6,
+    shadowColor: Colors.deepEspresso,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 2,
   },
   primaryButtonText: {
     ...Typography.labelLarge,
@@ -379,4 +443,3 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 });
-

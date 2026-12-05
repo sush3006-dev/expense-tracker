@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Pressable,
   RefreshControl,
@@ -69,19 +69,30 @@ export function MemberDashboard({
 }: MemberDashboardProps) {
   const [cancelingId, setCancelingId] = useState<string | null>(null);
 
-  const activeMemberCount = members.filter((m) => m.status === 'ACTIVE').length;
+  const activeMemberCount = useMemo(
+    () => members.filter((m) => m.status === 'ACTIVE').length,
+    [members]
+  );
 
-  const adminReviewCount = transactions.filter(
-    (t) =>
-      t.user_id !== currentUserId &&
-      t.author?.role === 'ADMIN' &&
-      (isInActiveReviewWindow(t) || t.status === 'FROZEN')
-  ).length;
+  const adminReviewCount = useMemo(
+    () =>
+      transactions.filter(
+        (t) =>
+          t.user_id !== currentUserId &&
+          t.author?.role === 'ADMIN' &&
+          (isInActiveReviewWindow(t) || t.status === 'FROZEN')
+      ).length,
+    [transactions, currentUserId]
+  );
 
-  const myRequests = transactions.filter(
-    (t) =>
-      t.user_id === currentUserId &&
-      (t.status === 'PENDING' || t.status === 'REJECTED')
+  const myRequests = useMemo(
+    () =>
+      transactions.filter(
+        (t) =>
+          t.user_id === currentUserId &&
+          (t.status === 'PENDING' || t.status === 'REJECTED')
+      ),
+    [transactions, currentUserId]
   );
 
   const handleCancel = async (txId: string) => {

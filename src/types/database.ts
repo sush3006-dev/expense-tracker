@@ -37,6 +37,7 @@ export type BillingCycleRow = {
   id: string;
   community_id: string;
   label: string;
+  cycle_month: string;
   base_contri_amount: number;
   status: BillingCycleStatus;
   created_at: string;
@@ -142,6 +143,7 @@ export type Database = {
           id?: string;
           community_id: string;
           label: string;
+          cycle_month?: string;
           base_contri_amount?: number;
           status?: BillingCycleStatus;
           created_at?: string;
@@ -149,6 +151,7 @@ export type Database = {
         };
         Update: {
           label?: string;
+          cycle_month?: string;
           base_contri_amount?: number;
           status?: BillingCycleStatus;
           closed_at?: string | null;

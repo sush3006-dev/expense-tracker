@@ -23,6 +23,7 @@ import { useAuth } from '../context/AuthContext';
 import { createCommunity, joinCommunityByCode } from '../lib/community';
 import { Colors, Tokens, Typography } from '../theme/theme';
 import type { CommunityMembershipWithCommunity } from '../types/database';
+import { getErrorMessage } from '../utils/format';
 
 type GateMode = 'CREATE' | 'JOIN';
 
@@ -48,19 +49,24 @@ export function CommunityGateScreen() {
   };
 
   const handleCreate = async () => {
-    if (!userId) return;
+    if (!userId || busy) return;
+    const trimmedName = flatName.trim();
+    if (trimmedName.length < 2) {
+      setErrorMsg('Please enter a flat name (at least 2 characters).');
+      return;
+    }
+
     setErrorMsg(null);
     setBusy(true);
     try {
       const result = await createCommunity({
-        name: flatName,
+        name: trimmedName,
         userId,
       });
       setCreatedMembership(result);
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Could not create community.'
-      );
+      console.error('[CommunityGate] Create community failed:', err);
+      setErrorMsg(getErrorMessage(err, 'Could not create community.'));
     } finally {
       setBusy(false);
     }
@@ -81,28 +87,33 @@ export function CommunityGateScreen() {
   };
 
   const handleJoin = async () => {
-    if (!userId) return;
+    if (!userId || busy) return;
+    const cleanCode = inviteCode.trim().toUpperCase();
+    if (!/^[A-Z0-9]{6}$/.test(cleanCode)) {
+      setErrorMsg('Enter a valid 6-character invite code (letters & numbers).');
+      return;
+    }
+
     setErrorMsg(null);
     setBusy(true);
     try {
       const joined = await joinCommunityByCode({
-        inviteCode,
+        inviteCode: cleanCode,
         userId,
       });
       setMembershipState(joined);
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Could not join community.'
-      );
+      console.error('[CommunityGate] Join community failed:', err);
+      setErrorMsg(getErrorMessage(err, 'Could not join community.'));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <SafeAreaView style={styles.root}>
+    <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={{ flex: 1 }}
       >
         <ScrollView
@@ -241,6 +252,7 @@ export function CommunityGateScreen() {
                         text={busy ? 'Creating...' : 'Create Community'}
                         onPress={() => void handleCreate()}
                         variant="PRIMARY_TERRACOTTA"
+                        loading={busy}
                         enabled={!busy}
                       />
                     </>
@@ -278,6 +290,7 @@ export function CommunityGateScreen() {
                         text={busy ? 'Requesting...' : 'Request to Join'}
                         onPress={() => void handleJoin()}
                         variant="POSITIVE_OLIVE"
+                        loading={busy}
                         enabled={!busy}
                       />
                     </>

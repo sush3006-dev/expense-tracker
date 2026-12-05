@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  ActivityIndicator,
   KeyboardTypeOptions,
   Pressable,
   ReturnKeyTypeOptions,
@@ -48,6 +49,11 @@ export function PaperCard({
     borderColor,
     paddingHorizontal: paddingHorizontal ?? padding,
     paddingVertical: paddingVertical ?? padding,
+    shadowColor: Colors.deepEspresso,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    elevation: 2,
   };
 
   if (onPress) {
@@ -57,7 +63,7 @@ export function PaperCard({
         onPress={onPress}
         style={({ pressed }) => [
           cardStyle,
-          pressed && { opacity: 0.92 },
+          pressed && { opacity: 0.75 },
           style,
         ]}
       >
@@ -194,6 +200,7 @@ interface EditorialPillButtonProps {
   variant?: EditorialButtonStyle;
   leadingIcon?: keyof typeof Ionicons.glyphMap;
   enabled?: boolean;
+  loading?: boolean;
   compact?: boolean;
   style?: StyleProp<ViewStyle>;
   testID?: string;
@@ -205,6 +212,7 @@ export function EditorialPillButton({
   variant = 'PRIMARY_TERRACOTTA',
   leadingIcon,
   enabled = true,
+  loading = false,
   compact = false,
   style,
   testID,
@@ -216,40 +224,49 @@ export function EditorialPillButton({
     REJECT_RUST: { bg: Colors.rustSoft, fg: Colors.rustAccent },
   };
   const { bg, fg } = palette[variant];
+  const isInteractive = enabled && !loading;
 
   return (
     <Pressable
       testID={testID}
       onPress={onPress}
-      disabled={!enabled}
+      disabled={!isInteractive}
       style={({ pressed }) => [
         styles.pillButton,
         {
           minHeight: compact ? 42 : 50,
           paddingHorizontal: compact ? 14 : 20,
           paddingVertical: compact ? 8 : 12,
-          backgroundColor: enabled ? bg : Colors.softSand,
-          borderColor: enabled ? Colors.deepEspresso : 'rgba(74, 53, 37, 0.45)',
+          backgroundColor: isInteractive ? bg : Colors.softSand,
+          borderColor: isInteractive
+            ? Colors.deepEspresso
+            : 'rgba(74, 53, 37, 0.45)',
         },
-        pressed && enabled && { opacity: 0.88 },
+        pressed && isInteractive && { opacity: 0.75 },
         style,
       ]}
     >
-      {leadingIcon && (
+      {loading ? (
+        <ActivityIndicator
+          size="small"
+          color={fg}
+          style={{ marginRight: 6 }}
+        />
+      ) : leadingIcon ? (
         <Ionicons
           name={leadingIcon}
           size={18}
-          color={enabled ? fg : Colors.espressoMuted}
+          color={isInteractive ? fg : Colors.espressoMuted}
           style={{ marginRight: 6 }}
         />
-      )}
+      ) : null}
       <Text
         numberOfLines={1}
         style={[
           compact ? Typography.labelMedium : Typography.labelLarge,
           {
             fontWeight: '700',
-            color: enabled ? fg : Colors.espressoMuted,
+            color: isInteractive ? fg : Colors.espressoMuted,
           },
         ]}
       >
@@ -969,6 +986,11 @@ const styles = StyleSheet.create({
     borderColor: Colors.deepEspresso,
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: Colors.deepEspresso,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.16,
+    shadowRadius: 5,
+    elevation: 4,
   },
   emptyContainer: {
     flex: 1,

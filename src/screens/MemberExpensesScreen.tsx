@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  FlatList,
   Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -22,7 +22,7 @@ import type {
   TransactionWithAuthor,
 } from '../types/database';
 import { isAutoApprovedAfter24h } from '../utils/finance';
-import { formatRupees } from '../utils/format';
+import { formatRupees, getErrorMessage } from '../utils/format';
 
 interface MemberExpensesScreenProps {
   communityId: string;
@@ -58,10 +58,9 @@ export function MemberExpensesScreen({
       });
       setDetails(result);
     } catch (err) {
+      console.error('[MemberExpensesScreen] Failed to load details:', err);
       setError(
-        err instanceof Error
-          ? err.message
-          : 'Could not load member expense details.'
+        getErrorMessage(err, 'Could not load member expense details.')
       );
     } finally {
       setLoading(false);
@@ -87,52 +86,48 @@ export function MemberExpensesScreen({
       : details?.cycleBaseContriAmount ?? monthlyContriAmount;
   const approvedContriAmount = details?.approvedContriAmount ?? 0;
 
-  const netBalance = totalOwnMoneySpent - targetContri;
-  const roundedNet = Math.round(netBalance);
+  const netMeta = useMemo(() => {
+    const netBalance = totalOwnMoneySpent - targetContri;
+    const roundedNet = Math.round(netBalance);
 
-  const netMeta =
-    roundedNet > 0
-      ? {
-          label: 'Gets Back from Pool',
-          valueText: `+${formatRupees(roundedNet)}`,
-          bg: Colors.oliveSoft,
-          fg: '#4B5B2A',
-        }
-      : roundedNet < 0
-      ? {
-          label: 'Remaining Contri to Pay',
-          valueText: formatRupees(Math.abs(roundedNet)),
-          bg: Colors.rustSoft,
-          fg: Colors.rustAccent,
-        }
-      : {
-          label: 'Settled',
-          valueText: formatRupees(0),
-          bg: Colors.softSand,
-          fg: Colors.deepEspresso,
-        };
+    if (roundedNet > 0) {
+      return {
+        label: 'Gets Back from Pool',
+        valueText: `+${formatRupees(roundedNet)}`,
+        bg: Colors.oliveSoft,
+        fg: '#4B5B2A',
+      };
+    }
+    if (roundedNet < 0) {
+      return {
+        label: 'Remaining Contri to Pay',
+        valueText: formatRupees(Math.abs(roundedNet)),
+        bg: Colors.rustSoft,
+        fg: Colors.rustAccent,
+      };
+    }
+    return {
+      label: 'Settled',
+      valueText: formatRupees(0),
+      bg: Colors.softSand,
+      fg: Colors.deepEspresso,
+    };
+  }, [totalOwnMoneySpent, targetContri]);
 
-  const ownMoneyList = details?.ownMoneyTransactions ?? [];
+  const ownMoneyList = useMemo(
+    () => details?.ownMoneyTransactions ?? [],
+    [details]
+  );
 
-  return (
-    <SafeAreaView style={styles.root} edges={['top']}>
-      <ScrollView
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={loading}
-            onRefresh={() => void loadDetails()}
-            tintColor={Colors.warmTerracotta}
-          />
-        }
-      >
+  const headerElement = useMemo(
+    () => (
+      <View style={styles.headerContent}>
         <View style={styles.topBar}>
           <Pressable
             onPress={onBack}
             style={({ pressed }) => [
               styles.backBtn,
-              pressed && { opacity: 0.85 },
+              pressed && { opacity: 0.75 },
             ]}
           >
             <Ionicons
@@ -172,7 +167,9 @@ export function MemberExpensesScreen({
           </View>
 
           <View style={styles.metricsRow}>
-            <View style={[styles.metricTile, { backgroundColor: Colors.softSand }]}>
+            <View
+              style={[styles.metricTile, { backgroundColor: Colors.softSand }]}
+            >
               <Text style={Typography.labelSmall}>Total Own-Money Spent</Text>
               <Text
                 numberOfLines={1}
@@ -185,7 +182,9 @@ export function MemberExpensesScreen({
               </Text>
             </View>
 
-            <View style={[styles.metricTile, { backgroundColor: Colors.softSand }]}>
+            <View
+              style={[styles.metricTile, { backgroundColor: Colors.softSand }]}
+            >
               <Text style={Typography.labelSmall}>
                 {memberDue ? 'Cycle Contri Due' : 'Monthly Contri (Per Person)'}
               </Text>
@@ -238,46 +237,95 @@ export function MemberExpensesScreen({
             containerColor={Colors.softSand}
           />
         </View>
+      </View>
+    ),
+    [
+      onBack,
+      loading,
+      error,
+      memberName,
+      cycleLabel,
+      memberRole,
+      totalOwnMoneySpent,
+      memberDue,
+      targetContri,
+      approvedContriAmount,
+      netMeta,
+      ownMoneyList.length,
+    ]
+  );
 
-        {loading && !details ? (
-          <PaperCard
-            containerColor={Colors.lightPeachCream}
-            padding={Tokens.spaceXl}
-          >
-            <View style={styles.emptyWrap}>
-              <ActivityIndicator size="small" color={Colors.warmTerracotta} />
-              <Text style={Typography.bodySmall}>Loading expenses...</Text>
-            </View>
-          </PaperCard>
-        ) : ownMoneyList.length === 0 ? (
-          <PaperCard
-            containerColor={Colors.lightPeachCream}
-            padding={Tokens.spaceXl}
-          >
-            <View style={styles.emptyWrap}>
-              <Ionicons
-                name="wallet-outline"
-                size={24}
-                color={Colors.espressoMuted}
-              />
-              <Text style={Typography.titleSmall}>
-                No own-money expenses yet.
-              </Text>
-            </View>
-          </PaperCard>
-        ) : (
-          <View style={styles.listGap}>
-            {ownMoneyList.map((tx) => (
-              <OwnMoneyTransactionCard key={tx.id} tx={tx} />
-            ))}
-          </View>
+  const renderItem = useCallback(
+    ({ item }: { item: TransactionWithAuthor }) => (
+      <OwnMoneyTransactionCard tx={item} />
+    ),
+    []
+  );
+
+  return (
+    <SafeAreaView style={styles.root} edges={['top']}>
+      <FlatList
+        data={ownMoneyList}
+        keyExtractor={(item) => item.id}
+        renderItem={renderItem}
+        ListHeaderComponent={headerElement}
+        ItemSeparatorComponent={() => (
+          <View style={{ height: Tokens.spaceSm }} />
         )}
-      </ScrollView>
+        contentContainerStyle={styles.listContent}
+        showsVerticalScrollIndicator={false}
+        initialNumToRender={10}
+        maxToRenderPerBatch={10}
+        windowSize={5}
+        refreshControl={
+          <RefreshControl
+            refreshing={loading}
+            onRefresh={() => void loadDetails()}
+            tintColor={Colors.warmTerracotta}
+          />
+        }
+        ListEmptyComponent={
+          loading && !details ? (
+            <PaperCard
+              containerColor={Colors.lightPeachCream}
+              padding={Tokens.spaceXl}
+            >
+              <View style={styles.emptyWrap}>
+                <ActivityIndicator
+                  size="small"
+                  color={Colors.warmTerracotta}
+                />
+                <Text style={Typography.bodySmall}>Loading expenses...</Text>
+              </View>
+            </PaperCard>
+          ) : (
+            <PaperCard
+              containerColor={Colors.lightPeachCream}
+              padding={Tokens.spaceXl}
+            >
+              <View style={styles.emptyWrap}>
+                <Ionicons
+                  name="wallet-outline"
+                  size={24}
+                  color={Colors.espressoMuted}
+                />
+                <Text style={Typography.titleSmall}>
+                  No own-money expenses yet.
+                </Text>
+              </View>
+            </PaperCard>
+          )
+        }
+      />
     </SafeAreaView>
   );
 }
 
-function OwnMoneyTransactionCard({ tx }: { tx: TransactionWithAuthor }) {
+const OwnMoneyTransactionCard = React.memo(function OwnMoneyTransactionCard({
+  tx,
+}: {
+  tx: TransactionWithAuthor;
+}) {
   const isAutoApproved = isAutoApprovedAfter24h(tx);
   const reviewerName =
     tx.reviewer?.full_name?.trim() || tx.reviewer?.email || null;
@@ -316,17 +364,21 @@ function OwnMoneyTransactionCard({ tx }: { tx: TransactionWithAuthor }) {
       </View>
     </PaperCard>
   );
-}
+});
 
 const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: Colors.paperCream,
   },
-  content: {
+  listContent: {
     paddingHorizontal: Tokens.spaceXl,
     paddingVertical: Tokens.spaceLg,
+    paddingBottom: Tokens.spaceXxl,
+  },
+  headerContent: {
     gap: Tokens.spaceLg,
+    marginBottom: Tokens.spaceMd,
   },
   topBar: {
     flexDirection: 'row',
@@ -394,9 +446,6 @@ const styles = StyleSheet.create({
   emptyWrap: {
     alignItems: 'center',
     gap: 8,
-  },
-  listGap: {
-    gap: Tokens.spaceSm,
   },
   txTopRow: {
     flexDirection: 'row',

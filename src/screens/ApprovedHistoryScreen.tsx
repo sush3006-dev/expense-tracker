@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import {
   FlatList,
   Pressable,
@@ -37,6 +37,13 @@ export function ApprovedHistoryScreen({
     return transactions.filter((tx) => isEffectivelyApproved(tx, nowMs));
   }, [transactions]);
 
+  const renderItem = useCallback(
+    ({ item }: { item: TransactionWithAuthor }) => (
+      <ApprovedHistoryRow tx={item} />
+    ),
+    []
+  );
+
   return (
     <SafeAreaView style={styles.root} edges={['top']}>
       <View style={styles.headerBlock}>
@@ -45,7 +52,7 @@ export function ApprovedHistoryScreen({
             onPress={onBack}
             style={({ pressed }) => [
               styles.backBtn,
-              pressed && { opacity: 0.85 },
+              pressed && { opacity: 0.75 },
             ]}
           >
             <Ionicons
@@ -75,10 +82,13 @@ export function ApprovedHistoryScreen({
       <FlatList
         data={approvedHistory}
         keyExtractor={(item) => item.id}
-        renderItem={({ item }) => <ApprovedHistoryRow tx={item} />}
+        renderItem={renderItem}
         ItemSeparatorComponent={() => <View style={{ height: Tokens.spaceSm }} />}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
+        initialNumToRender={10}
+        maxToRenderPerBatch={10}
+        windowSize={5}
         refreshControl={
           <RefreshControl
             refreshing={loading}

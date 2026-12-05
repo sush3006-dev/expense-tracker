@@ -10,13 +10,18 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   EditorialPillButton,
   EditorialTextField,
   PaperCard,
   StatusPillBadge,
 } from '../components/FlatPoolComponents';
-import { suggestNextMonthLabel, type RolloverMemberDueInput } from '../lib/community';
+import {
+  canRolloverToCurrentMonth,
+  getCurrentCalendarMonthLabel,
+  type RolloverMemberDueInput,
+} from '../lib/community';
 import { Colors, Tokens, Typography } from '../theme/theme';
 import type {
   BillingCycleRow,
@@ -24,7 +29,11 @@ import type {
   TransactionWithAuthor,
 } from '../types/database';
 import { isEffectivelyApproved } from '../utils/finance';
-import { formatRupees, getErrorMessage } from '../utils/format';
+import {
+  formatRupees,
+  getErrorMessage,
+  validatePositiveAmount,
+} from '../utils/format';
 
 interface RolloverModalProps {
   visible: boolean;
@@ -34,7 +43,6 @@ interface RolloverModalProps {
   cycleTransactions: TransactionWithAuthor[];
   onDismiss: () => void;
   onConfirm: (params: {
-    nextLabel: string;
     baseContri: number;
     memberDues: RolloverMemberDueInput[];
   }) => Promise<void>;
@@ -49,10 +57,13 @@ export function RolloverModal({
   onDismiss,
   onConfirm,
 }: RolloverModalProps) {
-  const [nextLabel, setNextLabel] = useState('');
+  const insets = useSafeAreaInsets();
   const [baseContriText, setBaseContriText] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const targetMonthLabel = getCurrentCalendarMonthLabel();
+  const canRollover = canRolloverToCurrentMonth(activeCycle);
 
   useEffect(() => {
     if (visible) {
@@ -60,7 +71,6 @@ export function RolloverModal({
         activeCycle && activeCycle.base_contri_amount > 0
           ? activeCycle.base_contri_amount
           : defaultBaseContri;
-      setNextLabel(suggestNextMonthLabel(activeCycle?.label));
       setBaseContriText(
         initialBase > 0 ? String(Math.round(initialBase)) : '0'
       );
@@ -114,16 +124,18 @@ export function RolloverModal({
   );
 
   const handleConfirm = async () => {
+    if (submitting) return;
     setErrorMsg(null);
-    const trimmedLabel = nextLabel.trim();
-    if (!trimmedLabel) {
-      setErrorMsg('Please enter a label for the next month (e.g. Jan 2027).');
+    if (!canRollover) {
+      setErrorMsg('Cannot start a future billing month before it begins.');
       return;
     }
 
-    const parsed = baseContriText.trim() === '' ? 0 : Number(baseContriText);
-    if (!Number.isFinite(parsed) || parsed < 0) {
-      setErrorMsg('Base monthly contri must be ₹0 or greater.');
+    const check = validatePositiveAmount(baseContriText);
+    if (check.error || check.value === null) {
+      setErrorMsg(
+        check.error ?? 'Base monthly contri must be greater than ₹0.'
+      );
       return;
     }
 
@@ -136,8 +148,7 @@ export function RolloverModal({
         })
       );
       await onConfirm({
-        nextLabel: trimmedLabel,
-        baseContri: parsed,
+        baseContri: check.value,
         memberDues,
       });
       onDismiss();
@@ -157,13 +168,20 @@ export function RolloverModal({
       onRequestClose={submitting ? undefined : onDismiss}
     >
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.backdrop}
       >
-        <View style={styles.sheet}>
+        <View
+          style={[
+            styles.sheet,
+            { paddingBottom: Math.max(insets.bottom, Tokens.spaceXl) },
+          ]}
+        >
           <View style={styles.header}>
             <View style={{ flex: 1, gap: 2 }}>
-              <Text style={Typography.titleLarge}>Start New Month</Text>
+              <Text style={Typography.titleLarge}>
+                Start {targetMonthLabel}
+              </Text>
               <Text style={Typography.bodySmall}>
                 Closes {activeCycle?.label ?? 'current cycle'} &amp; notifies
                 members
@@ -185,28 +203,37 @@ export function RolloverModal({
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            <EditorialTextField
-              value={nextLabel}
-              onChangeText={(txt) => {
-                setNextLabel(txt);
-                if (errorMsg) setErrorMsg(null);
-              }}
-              label="Next Month Label"
-              placeholder="e.g. Jan 2027"
-              editable={!submitting}
-              maxLength={24}
-            />
+            {/* Auto-locked real-world month indicator */}
+            <PaperCard
+              containerColor={Colors.softSand}
+              cornerRadius={14}
+              paddingHorizontal={14}
+              paddingVertical={10}
+            >
+              <View style={styles.lockedMonthRow}>
+                <View style={{ gap: 2 }}>
+                  <Text style={Typography.labelSmall}>New Billing Month</Text>
+                  <Text style={[Typography.titleSmall, { fontWeight: '800' }]}>
+                    {targetMonthLabel}
+                  </Text>
+                </View>
+                <StatusPillBadge
+                  text="Current Month"
+                  containerColor={Colors.oliveSoft}
+                />
+              </View>
+            </PaperCard>
 
             <EditorialTextField
               value={baseContriText}
               onChangeText={(txt) => {
-                setBaseContriText(txt.replace(/[^0-9.]/g, '').slice(0, 9));
+                setBaseContriText(txt.replace(/[^0-9.]/g, '').slice(0, 10));
                 if (errorMsg) setErrorMsg(null);
               }}
               label="Base Monthly Contri (Per Person)"
               placeholder="0"
               leadingText="₹ "
-              keyboardType="numeric"
+              keyboardType="decimal-pad"
               editable={!submitting}
             />
 
@@ -292,7 +319,8 @@ export function RolloverModal({
               onPress={() => void handleConfirm()}
               variant="PRIMARY_TERRACOTTA"
               compact
-              enabled={!submitting}
+              loading={submitting}
+              enabled={!submitting && canRollover}
               style={{ flex: 1.5 }}
             />
           </View>
@@ -341,6 +369,12 @@ const styles = StyleSheet.create({
   scrollContent: {
     gap: Tokens.spaceMd,
     paddingBottom: Tokens.spaceSm,
+  },
+  lockedMonthRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
   },
   breakdownHeader: {
     flexDirection: 'row',

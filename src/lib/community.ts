@@ -22,6 +22,11 @@ const SHORT_MONTHS = [
   'Dec',
 ];
 
+const COMMUNITY_COLUMNS =
+  'id, name, invite_code, monthly_contri_amount, created_by, created_at';
+const MEMBER_COLUMNS =
+  'id, community_id, user_id, role, status, created_at';
+
 function normalizeCommunity(row: CommunityRow): CommunityRow {
   return {
     ...row,
@@ -29,9 +34,71 @@ function normalizeCommunity(row: CommunityRow): CommunityRow {
   };
 }
 
+export function getCurrentCalendarMonthStart(now: Date = new Date()): string {
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  return `${year}-${month}-01`;
+}
+
+export function getCurrentCalendarMonthLabel(now: Date = new Date()): string {
+  return `${SHORT_MONTHS[now.getMonth()]} ${now.getFullYear()}`;
+}
+
+export function resolveCycleMonthStart(
+  cycle: Pick<BillingCycleRow, 'cycle_month' | 'label' | 'created_at'>
+): string {
+  if (cycle.cycle_month && /^\d{4}-\d{2}-\d{2}/.test(cycle.cycle_month)) {
+    return `${cycle.cycle_month.slice(0, 7)}-01`;
+  }
+  const match = cycle.label?.trim().match(/^([A-Za-z]{3})\s+(\d{4})$/);
+  if (match) {
+    const monthIdx = SHORT_MONTHS.findIndex(
+      (m) => m.toLowerCase() === match[1].toLowerCase()
+    );
+    const year = Number(match[2]);
+    if (monthIdx >= 0 && Number.isFinite(year)) {
+      return `${year}-${String(monthIdx + 1).padStart(2, '0')}-01`;
+    }
+  }
+  const created = new Date(cycle.created_at);
+  if (!Number.isNaN(created.getTime())) {
+    return getCurrentCalendarMonthStart(created);
+  }
+  return getCurrentCalendarMonthStart();
+}
+
+export function canRolloverToCurrentMonth(
+  activeCycle: BillingCycleRow | null,
+  now: Date = new Date()
+): boolean {
+  if (!activeCycle) return true;
+  const activeMonth = resolveCycleMonthStart(activeCycle);
+  const currentMonth = getCurrentCalendarMonthStart(now);
+  return activeMonth < currentMonth;
+}
+
+export function getNextRolloverOpenDateLabel(
+  activeCycle: BillingCycleRow | null,
+  now: Date = new Date()
+): string {
+  const baseMonth = activeCycle
+    ? resolveCycleMonthStart(activeCycle)
+    : getCurrentCalendarMonthStart(now);
+  const [yStr, mStr] = baseMonth.split('-');
+  const year = Number(yStr);
+  const monthIdx = Number(mStr) - 1;
+  if (!Number.isFinite(year) || !Number.isFinite(monthIdx)) {
+    const next = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    return `${SHORT_MONTHS[next.getMonth()]} 1, ${next.getFullYear()}`;
+  }
+  const next = new Date(year, monthIdx + 1, 1);
+  return `${SHORT_MONTHS[next.getMonth()]} 1, ${next.getFullYear()}`;
+}
+
 export function normalizeBillingCycle(row: BillingCycleRow): BillingCycleRow {
   return {
     ...row,
+    cycle_month: resolveCycleMonthStart(row),
     base_contri_amount: Number(row.base_contri_amount ?? 0),
   };
 }
@@ -70,7 +137,7 @@ export async function fetchCommunityById(
 ): Promise<CommunityRow | null> {
   const { data, error } = await supabase
     .from('communities')
-    .select('*')
+    .select(COMMUNITY_COLUMNS)
     .eq('id', communityId)
     .maybeSingle();
 
@@ -83,7 +150,7 @@ export async function fetchCurrentUserMembership(
 ): Promise<CommunityMembershipWithCommunity | null> {
   const { data: rows, error } = await supabase
     .from('community_members')
-    .select('*')
+    .select(MEMBER_COLUMNS)
     .eq('user_id', userId)
     .order('created_at', { ascending: false });
 
@@ -261,14 +328,16 @@ export interface RolloverMemberDueInput {
 
 export async function rolloverBillingCycle(params: {
   communityId: string;
-  activeCycleId?: string | null;
-  nextLabel: string;
+  activeCycle?: BillingCycleRow | null;
   baseContri: number;
   memberDues: RolloverMemberDueInput[];
 }): Promise<BillingCycleRow> {
-  const cleanLabel = params.nextLabel.trim();
-  if (!cleanLabel) {
-    throw new Error('Please enter a label for the new month.');
+  const now = new Date();
+  const cycleMonth = getCurrentCalendarMonthStart(now);
+  const cycleLabel = getCurrentCalendarMonthLabel(now);
+
+  if (params.activeCycle && !canRolloverToCurrentMonth(params.activeCycle, now)) {
+    throw new Error('Cannot start a future billing month before it begins.');
   }
   if (!Number.isFinite(params.baseContri) || params.baseContri < 0) {
     throw new Error('Base monthly contri must be ₹0 or more.');
@@ -279,7 +348,7 @@ export async function rolloverBillingCycle(params: {
     .from('billing_cycles')
     .update({
       status: 'CLOSED',
-      closed_at: new Date().toISOString(),
+      closed_at: now.toISOString(),
     })
     .eq('community_id', params.communityId)
     .eq('status', 'ACTIVE')
@@ -290,19 +359,21 @@ export async function rolloverBillingCycle(params: {
     throw closeError;
   }
 
-  const closedCycleId = closedCycles?.[0]?.id ?? params.activeCycleId ?? null;
+  const closedCycleId =
+    closedCycles?.[0]?.id ?? params.activeCycle?.id ?? null;
 
-  // 2. Create the new ACTIVE billing cycle
+  // 2. Create the new ACTIVE billing cycle locked to the current real-world month
   const { data: newCycle, error: insertCycleError } = await supabase
     .from('billing_cycles')
     .insert({
       community_id: params.communityId,
-      label: cleanLabel,
+      label: cycleLabel,
+      cycle_month: cycleMonth,
       base_contri_amount: params.baseContri,
       status: 'ACTIVE',
     })
     .select(
-      'id, community_id, label, base_contri_amount, status, created_at, closed_at'
+      'id, community_id, label, cycle_month, base_contri_amount, status, created_at, closed_at'
     )
     .single();
 

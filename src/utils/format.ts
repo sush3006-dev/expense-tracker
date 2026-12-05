@@ -56,4 +56,26 @@ export function getErrorMessage(
   return fallback;
 }
 
+export function validatePositiveAmount(rawText: string): {
+  value: number | null;
+  error: string | null;
+} {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    return { value: null, error: 'Please enter an amount greater than ₹0.' };
+  }
+  if (!/^\d+(\.\d{1,2})?$/.test(trimmed)) {
+    return {
+      value: null,
+      error: 'Enter a valid amount with up to 2 decimal places.',
+    };
+  }
+  const num = Number(trimmed);
+  if (!Number.isFinite(num) || num <= 0) {
+    return { value: null, error: 'Amount must be greater than ₹0.' };
+  }
+  return { value: num, error: null };
+}
+
+
 

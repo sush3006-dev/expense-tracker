@@ -14,6 +14,15 @@ import {
   isEffectivelyApproved,
 } from '../utils/finance';
 
+const TRANSACTION_COLUMNS =
+  'id, community_id, cycle_id, user_id, type, payment_source, amount, note, status, auto_approve_at, freeze_reason, rejection_reason, receipt_url, reviewed_by, reviewed_at, created_at';
+const MEMBER_COLUMNS =
+  'id, community_id, user_id, role, status, created_at';
+const CYCLE_COLUMNS =
+  'id, community_id, label, cycle_month, base_contri_amount, status, created_at, closed_at';
+const DUE_COLUMNS =
+  'id, cycle_id, community_id, user_id, base_contri, previous_own_spent, due_amount, notified_at, is_dismissed';
+
 function decodeBase64ToUint8Array(base64: string): Uint8Array {
   const clean = base64.replace(/^data:[^;]+;base64,/, '');
   const binary = globalThis.atob(clean);
@@ -77,23 +86,23 @@ export async function fetchCommunityData(communityId: string): Promise<{
     await Promise.all([
       supabase
         .from('transactions')
-        .select('*')
+        .select(TRANSACTION_COLUMNS)
         .eq('community_id', communityId)
         .order('created_at', { ascending: false }),
       supabase
         .from('community_members')
-        .select('*')
+        .select(MEMBER_COLUMNS)
         .eq('community_id', communityId)
         .order('created_at', { ascending: true }),
       supabase.from('profiles').select('id, full_name, email, created_at'),
       supabase
         .from('billing_cycles')
-        .select('*')
+        .select(CYCLE_COLUMNS)
         .eq('community_id', communityId)
         .order('created_at', { ascending: false }),
       supabase
         .from('member_cycle_dues')
-        .select('*')
+        .select(DUE_COLUMNS)
         .eq('community_id', communityId),
     ]);
 
@@ -331,7 +340,7 @@ export async function fetchMemberOwnMoneyDetails(params: {
 
   const ownTxQuery = supabase
     .from('transactions')
-    .select('*')
+    .select(TRANSACTION_COLUMNS)
     .eq('community_id', params.communityId)
     .eq('user_id', params.userId)
     .eq('type', 'EXPENSE')
@@ -341,7 +350,7 @@ export async function fetchMemberOwnMoneyDetails(params: {
 
   const allTxQuery = supabase
     .from('transactions')
-    .select('*')
+    .select(TRANSACTION_COLUMNS)
     .eq('community_id', params.communityId)
     .in('status', ['APPROVED', 'REVIEW_WINDOW']);
 
@@ -363,7 +372,7 @@ export async function fetchMemberOwnMoneyDetails(params: {
     allTxQuery,
     supabase
       .from('community_members')
-      .select('*')
+      .select(MEMBER_COLUMNS)
       .eq('community_id', params.communityId)
       .eq('status', 'ACTIVE'),
     supabase.from('profiles').select('id, full_name, email, created_at'),
@@ -382,7 +391,7 @@ export async function fetchMemberOwnMoneyDetails(params: {
     params.cycleId
       ? supabase
           .from('member_cycle_dues')
-          .select('*')
+          .select(DUE_COLUMNS)
           .eq('cycle_id', params.cycleId)
           .eq('user_id', params.userId)
           .maybeSingle()

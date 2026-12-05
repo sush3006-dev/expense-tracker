@@ -17,6 +17,11 @@ import {
   StatusPillBadge,
 } from '../components/FlatPoolComponents';
 import { MonthSelectorPill } from '../components/MonthSelectorPill';
+import {
+  canRolloverToCurrentMonth,
+  getCurrentCalendarMonthLabel,
+  getNextRolloverOpenDateLabel,
+} from '../lib/community';
 import { Colors, Tokens, Typography } from '../theme/theme';
 import type {
   BillingCycleRow,
@@ -79,6 +84,14 @@ export function MembersScreen({
     () => computeMemberBalances(transactions, activeMembers),
     [transactions, activeMembers]
   );
+
+  const activeCycle = useMemo(
+    () => cycles.find((c) => c.status === 'ACTIVE') ?? selectedCycle,
+    [cycles, selectedCycle]
+  );
+  const canRollover = canRolloverToCurrentMonth(activeCycle);
+  const currentCalendarLabel = getCurrentCalendarMonthLabel();
+  const nextRolloverOpenLabel = getNextRolloverOpenDateLabel(activeCycle);
 
   const handleCopyInviteCode = async () => {
     await Clipboard.setStringAsync(inviteCode);
@@ -146,12 +159,24 @@ export function MembersScreen({
         )}
 
         {role === 'ADMIN' && !isArchivedCycle && (
-          <EditorialPillButton
-            text="Start New Month"
-            onPress={onOpenRollover}
-            variant="PRIMARY_TERRACOTTA"
-            leadingIcon="calendar-outline"
-          />
+          <View style={{ gap: 6 }}>
+            <EditorialPillButton
+              text={
+                canRollover
+                  ? `Start ${currentCalendarLabel}`
+                  : 'Start New Month'
+              }
+              onPress={onOpenRollover}
+              variant="PRIMARY_TERRACOTTA"
+              leadingIcon="calendar-outline"
+              enabled={canRollover}
+            />
+            {!canRollover && (
+              <Text style={styles.rolloverLockHint}>
+                Next rollover opens on {nextRolloverOpenLabel}
+              </Text>
+            )}
+          </View>
         )}
 
         {error && (
@@ -348,6 +373,11 @@ const styles = StyleSheet.create({
     ...Typography.labelSmall,
     color: Colors.espressoMuted,
     fontWeight: '600',
+  },
+  rolloverLockHint: {
+    ...Typography.labelSmall,
+    color: Colors.espressoMuted,
+    textAlign: 'center',
   },
   errorText: {
     color: Colors.rustAccent,

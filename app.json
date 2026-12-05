@@ -25,7 +25,14 @@
     },
     "plugins": [
       "expo-font",
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow FlatPool to access your photos so you can attach expense receipts.",
+          "cameraPermission": "Allow FlatPool to use your camera so you can take photos of bills and receipts."
+        }
+      ]
     ]
   }
 }

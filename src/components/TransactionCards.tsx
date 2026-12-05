@@ -373,7 +373,8 @@ export function ApprovalReviewCard({
               if (!isBusy) void onApprove(tx.id);
             }}
             variant="POSITIVE_OLIVE"
-            leadingIcon={busyAction === 'APPROVE' ? undefined : 'checkmark'}
+            leadingIcon="checkmark"
+            loading={busyAction === 'APPROVE'}
             compact
             enabled={!isBusy}
             style={{ flex: 1 }}
@@ -382,7 +383,8 @@ export function ApprovalReviewCard({
             text={busyAction === 'REJECT' ? 'Rejecting...' : 'Reject'}
             onPress={openRejectModal}
             variant="REJECT_RUST"
-            leadingIcon={busyAction === 'REJECT' ? undefined : 'close'}
+            leadingIcon="close"
+            loading={busyAction === 'REJECT'}
             compact
             enabled={!isBusy}
             style={{ flex: 1 }}
@@ -541,7 +543,8 @@ export function AdminReviewWindowCard({
               if (!isBusy) void onApprove(tx.id);
             }}
             variant="POSITIVE_OLIVE"
-            leadingIcon={busyAction === 'APPROVE' ? undefined : 'checkmark'}
+            leadingIcon="checkmark"
+            loading={busyAction === 'APPROVE'}
             compact
             enabled={!isBusy}
             style={{ flex: 1 }}
@@ -551,7 +554,8 @@ export function AdminReviewWindowCard({
               text={busyAction === 'FREEZE' ? 'Freezing...' : 'Freeze'}
               onPress={openFreezeModal}
               variant="REJECT_RUST"
-              leadingIcon={busyAction === 'FREEZE' ? undefined : 'pause-circle-outline'}
+              leadingIcon="pause-circle-outline"
+              loading={busyAction === 'FREEZE'}
               compact
               enabled={!isBusy}
               style={{ flex: 1 }}
@@ -620,7 +624,8 @@ export function JoinRequestCard({
             if (!isBusy) void onAccept(member.id);
           }}
           variant="POSITIVE_OLIVE"
-          leadingIcon={busyAction === 'ACCEPT' ? undefined : 'checkmark'}
+          leadingIcon="checkmark"
+          loading={busyAction === 'ACCEPT'}
           compact
           enabled={!isBusy}
           style={{ flex: 1 }}
@@ -631,7 +636,8 @@ export function JoinRequestCard({
             if (!isBusy) void onReject(member.id);
           }}
           variant="REJECT_RUST"
-          leadingIcon={busyAction === 'REJECT' ? undefined : 'close'}
+          leadingIcon="close"
+          loading={busyAction === 'REJECT'}
           compact
           enabled={!isBusy}
           style={{ flex: 1 }}
@@ -676,7 +682,7 @@ function ReasonInputModal({
       onRequestClose={onClose}
     >
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.modalBackdrop}
       >
         <View style={styles.modalCard}>
@@ -730,6 +736,7 @@ function ReasonInputModal({
               onPress={onConfirm}
               variant="PRIMARY_TERRACOTTA"
               compact
+              loading={busy}
               enabled={!busy}
               style={{ flex: 1 }}
             />

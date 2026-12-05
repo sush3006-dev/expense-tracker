@@ -160,6 +160,8 @@ create index if not exists idx_community_members_user_status
   on public.community_members (user_id, status);
 create index if not exists idx_community_members_community_status
   on public.community_members (community_id, status);
+create index if not exists idx_community_members_lookup
+  on public.community_members (community_id, user_id, status);
 
 create or replace function public.is_active_community_member(p_community_id uuid)
 returns boolean
@@ -336,11 +338,56 @@ create table if not exists public.billing_cycles (
   id uuid primary key default gen_random_uuid(),
   community_id uuid not null references public.communities(id) on delete cascade,
   label text not null check (length(trim(label)) > 0),
+  cycle_month date not null default date_trunc('month', now())::date,
   base_contri_amount numeric not null default 0 check (base_contri_amount >= 0),
   status text not null default 'ACTIVE' check (status in ('ACTIVE', 'CLOSED')),
   created_at timestamptz not null default now(),
   closed_at timestamptz
 );
+
+alter table public.billing_cycles
+  add column if not exists cycle_month date;
+
+-- Backfill cycle_month for existing rows (e.g. 'Dec 2026' -> '2026-12-01')
+update public.billing_cycles
+set cycle_month = case
+  when trim(label) ~ '^[A-Za-z]{3}\s+\d{4}$'
+    then date_trunc('month', to_date(trim(label), 'Mon YYYY'))::date
+  else date_trunc('month', created_at)::date
+end
+where cycle_month is null;
+
+alter table public.billing_cycles
+  alter column cycle_month set default date_trunc('month', now())::date;
+alter table public.billing_cycles
+  alter column cycle_month set not null;
+
+-- Real-time calendar guard: block creating any cycle for a future month
+create or replace function public.enforce_billing_cycle_calendar_guard()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_current_month date;
+begin
+  v_current_month := date_trunc('month', now())::date;
+  new.cycle_month := date_trunc('month', coalesce(new.cycle_month, v_current_month))::date;
+
+  if new.cycle_month > v_current_month then
+    raise exception 'Cannot start a future billing month before it begins.';
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_billing_cycles_calendar_guard on public.billing_cycles;
+create trigger trg_billing_cycles_calendar_guard
+  before insert on public.billing_cycles
+  for each row
+  execute function public.enforce_billing_cycle_calendar_guard();
 
 create unique index if not exists idx_billing_cycles_one_active_per_community
   on public.billing_cycles (community_id)
@@ -348,6 +395,8 @@ create unique index if not exists idx_billing_cycles_one_active_per_community
 
 create index if not exists idx_billing_cycles_community_created
   on public.billing_cycles (community_id, created_at desc);
+create index if not exists idx_billing_cycles_community_status
+  on public.billing_cycles (community_id, status);
 
 create table if not exists public.member_cycle_dues (
   id uuid primary key default gen_random_uuid(),
@@ -364,6 +413,8 @@ create table if not exists public.member_cycle_dues (
 
 create index if not exists idx_member_cycle_dues_cycle_user
   on public.member_cycle_dues (cycle_id, user_id);
+create index if not exists idx_member_cycle_dues_lookup
+  on public.member_cycle_dues (cycle_id, user_id);
 
 -- Auto-create an initial ACTIVE cycle when a new community is created
 create or replace function public.create_initial_billing_cycle()
@@ -372,9 +423,24 @@ language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  v_current_month date;
 begin
-  insert into public.billing_cycles (community_id, label, base_contri_amount, status)
-  values (new.id, to_char(now(), 'Mon YYYY'), coalesce(new.monthly_contri_amount, 0), 'ACTIVE');
+  v_current_month := date_trunc('month', now())::date;
+  insert into public.billing_cycles (
+    community_id,
+    label,
+    cycle_month,
+    base_contri_amount,
+    status
+  )
+  values (
+    new.id,
+    to_char(v_current_month, 'Mon YYYY'),
+    v_current_month,
+    coalesce(new.monthly_contri_amount, 0),
+    'ACTIVE'
+  );
   return new;
 end;
 $$;
@@ -510,8 +576,20 @@ begin
   set monthly_contri_amount = p_base_contri
   where id = p_community_id;
 
-  insert into public.billing_cycles (community_id, label, base_contri_amount, status)
-  values (p_community_id, v_clean_label, p_base_contri, 'ACTIVE')
+  insert into public.billing_cycles (
+    community_id,
+    label,
+    cycle_month,
+    base_contri_amount,
+    status
+  )
+  values (
+    p_community_id,
+    v_clean_label,
+    date_trunc('month', now())::date,
+    p_base_contri,
+    'ACTIVE'
+  )
   returning * into v_new_cycle;
 
   for v_member in
@@ -647,8 +725,20 @@ begin
     end if;
 
     if v_cycle_id is null then
-      insert into public.billing_cycles (community_id, label, base_contri_amount, status)
-      values (v_comm.id, to_char(now(), 'Mon YYYY'), coalesce(v_comm.monthly_contri_amount, 0), 'ACTIVE')
+      insert into public.billing_cycles (
+        community_id,
+        label,
+        cycle_month,
+        base_contri_amount,
+        status
+      )
+      values (
+        v_comm.id,
+        to_char(now(), 'Mon YYYY'),
+        date_trunc('month', now())::date,
+        coalesce(v_comm.monthly_contri_amount, 0),
+        'ACTIVE'
+      )
       returning id into v_cycle_id;
     end if;
 
@@ -682,6 +772,8 @@ alter table public.transactions
 
 create index if not exists idx_transactions_community_created
   on public.transactions (community_id, created_at desc);
+create index if not exists idx_transactions_community_cycle
+  on public.transactions (community_id, cycle_id, created_at desc);
 create index if not exists idx_transactions_cycle_created
   on public.transactions (cycle_id, created_at desc);
 create index if not exists idx_transactions_status_created

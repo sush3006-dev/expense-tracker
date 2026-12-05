@@ -23,7 +23,11 @@ import {
   isAutoApprovedAfter24h,
   isEffectivelyApproved,
 } from '../utils/finance';
-import { formatRupees } from '../utils/format';
+import {
+  formatRupees,
+  getErrorMessage,
+  validatePositiveAmount,
+} from '../utils/format';
 
 interface FlatOverviewSectionProps {
   transactions: TransactionWithAuthor[];
@@ -84,23 +88,24 @@ export function FlatOverviewSection({
   };
 
   const handleSave = async () => {
-    if (!onUpdateMonthlyContri) return;
-    const trimmed = amountInput.trim();
-    const parsed = trimmed === '' ? 0 : Number(trimmed);
-
-    if (!Number.isFinite(parsed) || parsed < 0) {
-      setEditError('Please enter a valid amount (₹0 or more).');
+    if (!onUpdateMonthlyContri || saving) return;
+    const check = validatePositiveAmount(amountInput);
+    if (check.error || check.value === null) {
+      setEditError(
+        check.error ?? 'Please enter a valid amount greater than ₹0.'
+      );
       return;
     }
 
     setEditError(null);
     setSaving(true);
     try {
-      await onUpdateMonthlyContri(parsed);
+      await onUpdateMonthlyContri(check.value);
       setEditModalOpen(false);
     } catch (err) {
+      console.error('[FlatOverviewSection] Monthly contri save failed:', err);
       setEditError(
-        err instanceof Error ? err.message : 'Could not update Monthly Contri.'
+        getErrorMessage(err, 'Could not update Monthly Contri.')
       );
     } finally {
       setSaving(false);
@@ -179,7 +184,7 @@ export function FlatOverviewSection({
               onPress={openEditModal}
               style={({ pressed }) => [
                 styles.editPillBtn,
-                pressed && { opacity: 0.85 },
+                pressed && { opacity: 0.75 },
               ]}
             >
               <Ionicons
@@ -203,7 +208,7 @@ export function FlatOverviewSection({
             onPress={onViewAllHistory}
             style={({ pressed }) => [
               styles.viewAllPill,
-              pressed && { opacity: 0.85 },
+              pressed && { opacity: 0.75 },
             ]}
           >
             <Text style={styles.viewAllText}>
@@ -252,7 +257,7 @@ export function FlatOverviewSection({
         onRequestClose={closeEditModal}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={styles.modalBackdrop}
         >
           <View style={styles.modalCard}>
@@ -277,13 +282,13 @@ export function FlatOverviewSection({
             <EditorialTextField
               value={amountInput}
               onChangeText={(txt) => {
-                setAmountInput(txt.replace(/[^0-9.]/g, '').slice(0, 9));
+                setAmountInput(txt.replace(/[^0-9.]/g, '').slice(0, 10));
                 if (editError) setEditError(null);
               }}
               label="Monthly Contri Per Person (₹)"
               placeholder="0"
               leadingText="₹ "
-              keyboardType="numeric"
+              keyboardType="decimal-pad"
               editable={!saving}
               returnKeyType="done"
               onSubmitEditing={() => void handleSave()}
@@ -314,6 +319,7 @@ export function FlatOverviewSection({
                 onPress={() => void handleSave()}
                 variant="PRIMARY_TERRACOTTA"
                 compact
+                loading={saving}
                 enabled={!saving}
                 style={{ flex: 1 }}
               />
@@ -359,7 +365,11 @@ function OverviewMetricTile({
   );
 }
 
-export function ApprovedHistoryRow({ tx }: { tx: TransactionWithAuthor }) {
+export const ApprovedHistoryRow = React.memo(function ApprovedHistoryRow({
+  tx,
+}: {
+  tx: TransactionWithAuthor;
+}) {
   const isContri = tx.type === 'CONTRI';
   const authorName =
     tx.author?.full_name?.trim() || tx.author?.email || 'Flatmate';
@@ -436,7 +446,7 @@ export function ApprovedHistoryRow({ tx }: { tx: TransactionWithAuthor }) {
       </View>
     </PaperCard>
   );
-}
+});
 
 const styles = StyleSheet.create({
   container: {
